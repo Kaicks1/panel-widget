@@ -4,7 +4,8 @@ Repositorio para Widget iOS
 ## Estructura
 
 - **`tareas.json`** — datos (BTC, noticias, tiempo, vuelos). Se actualiza automáticamente.
-- **`format-widget`** — el widget de Scriptable completo (fetch de datos + diseño + presentación).
+- **`format-widget`** — el widget de Scriptable completo ("Panel diario": portada de El Mundo,
+  fútbol/F1/MotoGP y tiempo, con datos del Worker `dashboard.pamplona86.workers.dev`).
 - **`scriptable-loader.js`** — el único script que hay que pegar en la app Scriptable. En
   cada refresco descarga `format-widget` desde este repo y lo ejecuta al vuelo, así que
   un cambio de diseño en `format-widget` se aplica solo, sin volver a pegar nada en el

@@ -1,166 +1,755 @@
-// Widget: Bitcoin + Noticias + Tiempo (panel-widget)
-const JSON_URL = "https://raw.githubusercontent.com/Kaicks1/panel-widget/main/tareas.json";
-const CACHE_FILE = "panel-widget-cache.json";
+// Variables used by Scriptable.
+// icon-color: deep-purple; icon-glyph: newspaper;
 
-async function getData() {
+// ===== Panel diario · Widget de Scriptable (mediano, 4x2) =====
+const BASE_URL = "https://dashboard.pamplona86.workers.dev";
+
+// Cada cuántos minutos le pides a iOS que vuelva a ejecutar el widget.
+// iOS decide el ritmo real según batería/uso — esto es solo una petición, no una garantía;
+// en la práctica iOS rara vez refresca más seguido que cada 15-20 min.
+const REFRESH_MIN = 5;
+
+const TZ = "Europe/Madrid";
+
+// Tus bitcoins, para mostrar su valor en euros igual que en el panel.
+const BTC_QTY = 0.03719887;
+
+const DARK = Color.dynamic(new Color("#17212E"), new Color("#E8EDF3"));
+const MUTED = Color.dynamic(new Color("#4E5D71"), new Color("#9AA8B8"));
+const UP = new Color("#12A150");
+const DOWN = new Color("#E0443A");
+const F1_COLOR = new Color("#E10600");
+const MOTOGP_COLOR = new Color("#7A1F3D"); // granate
+const MUNDO_COLOR = new Color("#0B3D91"); // el azul de su cabecera ("EL•MUNDO")
+
+// Fondo degradado gris azulado, suave en ambos modos. MUTED se oscureció/aclaró
+// un poco respecto al original para que siga leyéndose bien sobre este fondo.
+function fondoWidget() {
+  const g = new LinearGradient();
+  g.colors = [
+    Color.dynamic(new Color("#F3ECDC"), new Color("#11151D")),
+    Color.dynamic(new Color("#C7D6EA"), new Color("#232C3C")),
+  ];
+  g.locations = [0, 1];
+  // diagonal (esquina superior izquierda a inferior derecha), da más
+  // sensación de profundidad que un degradado recto de arriba a abajo.
+  g.startPoint = new Point(0.05, 0);
+  g.endPoint = new Point(0.95, 1);
+  return g;
+}
+
+async function getJSON(path) {
+  const req = new Request(BASE_URL + path);
+  req.timeoutInterval = 8;
+  const datos = await req.loadJSON();
+  if (datos && datos.error) throw new Error(datos.error); // el Worker devuelve {error:...} en vez de tirar la petición
+  return datos;
+}
+
+// Caché local en disco (persiste entre ejecuciones del widget, incluida la
+// pantalla bloqueada): si el dispositivo no tiene conexión o el Worker falla,
+// se prefiere mostrar el último dato bueno que se pudo guardar antes de
+// dejar el hueco en blanco.
+const fm = FileManager.local();
+const CACHE_DIR = fm.joinPath(fm.documentsDirectory(), "panel-diario-cache");
+function rutaCache(path) {
+  if (!fm.fileExists(CACHE_DIR)) { try { fm.createDirectory(CACHE_DIR); } catch (e) {} }
+  return fm.joinPath(CACHE_DIR, path.replace(/[^a-zA-Z0-9]/g, "_") + ".json");
+}
+function guardarCache(path, datos) {
+  try { fm.writeString(rutaCache(path), JSON.stringify(datos)); } catch (e) { /* si no se puede guardar, se sigue sin caché */ }
+}
+function leerCache(path) {
   try {
-    const req = new Request(JSON_URL + "?t=" + Date.now()); // evita caché
-    req.timeoutInterval = 10;
-    const data = await req.loadJSON();
-    saveCache(data);
-    return data;
+    const p = rutaCache(path);
+    if (!fm.fileExists(p)) return null;
+    return JSON.parse(fm.readString(p));
+  } catch (e) { return null; }
+}
+
+// Pide un dato; si falla (sin conexión, timeout, o el Worker devuelve error),
+// cae al último dato guardado en el dispositivo en vez de dejar el hueco en
+// blanco. Solo devuelve null si nunca se ha podido guardar nada de esa fuente.
+async function getJSONSeguro(path) {
+  try {
+    const datos = await getJSON(path);
+    guardarCache(path, datos);
+    return datos;
   } catch (e) {
-    const cached = loadCache();
-    if (cached) return cached;
-    throw e;
+    return leerCache(path);
   }
 }
 
-function saveCache(data) {
-  const fm = FileManager.local();
-  const path = fm.joinPath(fm.documentsDirectory(), CACHE_FILE);
-  fm.writeString(path, JSON.stringify(data));
+function eur(v, d = 0) {
+  if (v == null || isNaN(v)) return "—";
+  return new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR", maximumFractionDigits: d, minimumFractionDigits: d }).format(v);
 }
-
-function loadCache() {
-  const fm = FileManager.local();
-  const path = fm.joinPath(fm.documentsDirectory(), CACHE_FILE);
-  if (!fm.fileExists(path)) return null;
-  try {
-    return JSON.parse(fm.readString(path));
-  } catch (e) {
-    return null;
-  }
+function pct(v) {
+  if (v == null || isNaN(v)) return "—";
+  return (v > 0 ? "+" : "") + v.toFixed(1).replace(".", ",") + "%";
 }
-
 function fmtHora(iso) {
+  const d = new Date(iso);
+  if (isNaN(d)) return "";
+  return d.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit", timeZone: TZ });
+}
+function esHoy(iso) {
+  const d = new Date(iso);
+  if (isNaN(d)) return false;
+  return d.toLocaleDateString("es-ES", { timeZone: TZ }) === new Date().toLocaleDateString("es-ES", { timeZone: TZ });
+}
+
+// Símbolo SF más cercano al estado del tiempo (mismo criterio que el panel web).
+function simboloTiempo(codigo, esDeDia) {
+  const c = (codigo || "").toLowerCase();
+  if (/torment/.test(c)) return "cloud.bolt.rain.fill";
+  if (/niev/.test(c)) return "cloud.snow.fill";
+  if (/chubas/.test(c)) return esDeDia ? "cloud.sun.rain.fill" : "cloud.moon.rain.fill";
+  if (/lluv/.test(c)) return "cloud.rain.fill";
+  if (/niebl/.test(c)) return "cloud.fog.fill";
+  if (/parc/.test(c)) return esDeDia ? "cloud.sun.fill" : "cloud.moon.fill";
+  if (/nub/.test(c)) return "cloud.fill";
+  return esDeDia ? "sun.max.fill" : "moon.stars.fill";
+}
+// Scriptable no deja pintar un símbolo con varios colores a la vez (el "sol
+// amarillo + nube gris" real de iOS no es accesible desde aquí, solo un
+// tinte único por icono), así que se elige el color que mejor representa
+// cada condición en un solo tono, con el mismo criterio que simboloTiempo.
+function colorTiempo(codigo, esDeDia) {
+  const c = (codigo || "").toLowerCase();
+  if (/torment/.test(c)) return new Color("#6B6FA3");
+  if (/niev/.test(c)) return new Color("#AFE0F2");
+  if (/chubas|lluv/.test(c)) return new Color("#4A90D9");
+  if (/niebl/.test(c)) return new Color("#AEB6C0");
+  // "Parcialmente nublado" es un icono de nube CON un sol pequeño dentro: como
+  // solo se puede teñir de un color, una nube entera en amarillo queda fatal
+  // (una nube nunca es amarilla). El gris, en cambio, hace que el sol se vea
+  // "apagado" dentro de la nube, que es mucho menos raro — se prioriza la
+  // forma que domina el icono (la nube), no la condición más vistosa.
+  if (/parc/.test(c)) return new Color("#9FA8B3");
+  if (/nub/.test(c)) return new Color("#9AA5B1");
+  return esDeDia ? new Color("#F5A623") : new Color("#C7CBE0");
+}
+
+// Mismas siglas de 3 letras que usa el panel web para los escudos sintéticos.
+const EQUIPOS = [
+  ["barcel","BAR"],["real madrid","RMA"],["osasuna","OSA"],
+  ["atl","ATM"],["athletic","ATH"],["sevilla","SEV"],
+  ["betis","BET"],["valencia","VAL"],["villarreal","VIL"],
+  ["sociedad","RSO"],["celta","CEL"],["getafe","GET"],
+  ["girona","GIR"],["mallorca","MLL"],["rayo","RAY"],
+  ["espanyol","ESP"],["alav","ALA"],["levante","LEV"],
+  ["elche","ELC"],["oviedo","OVI"],["bayern","BAY"],
+  ["liverpool","LIV"],["manchester city","MCI"],["arsenal","ARS"],
+  ["paris","PSG"],["inter","INT"],["juventus","JUV"],
+  ["dortmund","BVB"],["chelsea","CHE"],["benfica","BEN"],
+  ["milan","MIL"],["napoli","NAP"],["newcastle","NEW"],
+  ["espana","ESP"],["spain","ESP"],
+];
+// Rango Unicode de marcas diacríticas combinantes (construido por código de punto
+// para evitar problemas de codificación con la secuencia de escape literal).
+const ACENTOS = new RegExp("[" + String.fromCharCode(768) + "-" + String.fromCharCode(879) + "]", "g");
+const sinAcentos = (s) => (s || "").toLowerCase().normalize("NFD").replace(ACENTOS, "");
+function abrev(nombre) {
+  const n = sinAcentos(nombre);
+  const t = EQUIPOS.find(t => n.includes(t[0]));
+  if (t) return t[1];
+  return (nombre || "?").replace(/[^A-Za-zÀ-ÿ]/g, "").slice(0, 3).toUpperCase() || "?";
+}
+
+// El Worker devuelve los escudos en escudoL/escudoV; se admiten también los
+// nombres largos por si alguna fuente los envía así.
+const escudoLocal = (p) => p.escudoL || p.escudoLocal || "";
+const escudoVisit = (p) => p.escudoV || p.escudoVisitante || "";
+
+// Descarga (en paralelo, con caché por URL) los escudos que hagan falta para
+// los partidos que se van a mostrar. Un escudo que falle simplemente no se dibuja.
+async function cargarEscudos(partidos) {
+  const urls = [...new Set(partidos.flatMap(p => [escudoLocal(p), escudoVisit(p)]).filter(Boolean))];
+  const mapa = new Map();
+  await Promise.all(urls.map(async (url) => {
+    try {
+      const req = new Request(url);
+      req.timeoutInterval = 5;
+      mapa.set(url, await req.loadImage());
+    } catch (e) { /* sin escudo, seguimos sin él */ }
+  }));
+  return mapa;
+}
+function agregarEscudo(contenedor, imagen, tam = 12) {
+  if (!imagen) return;
+  const icono = contenedor.addImage(imagen);
+  icono.imageSize = new Size(tam, tam);
+  icono.cornerRadius = 2;
+}
+
+// Descarga la foto de apertura de una portada (si la hay); si falla o no
+// existe, la tarjeta simplemente se dibuja sin foto, sin romper nada.
+async function cargarImagenSegura(url) {
+  if (!url) return null;
   try {
-    const d = new Date(iso);
-    return d.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
-  } catch (e) {
-    return "";
+    const req = new Request(url);
+    req.timeoutInterval = 6;
+    return await req.loadImage();
+  } catch (e) { return null; }
+}
+
+// Orden siempre cronológico, del más antiguo (arriba) al más reciente/futuro
+// (abajo), sin importar si está acabado, en juego o por jugar.
+const ordenar = (arr) => arr.slice().sort((a, b) => new Date(a.fecha) - new Date(b.fecha));
+
+// Se muestran los partidos más cercanos en el tiempo, mezclando selección,
+// Liga y Champions, todos ordenados cronológicamente.
+function partidosProximos(futbol, n = 3) {
+  const validos = (arr) => (arr || []).filter(p => p && p.local && p.estado !== "sin_partido" && p.fecha);
+  const todos = [
+    ...validos(futbol.espana),
+    ...validos((futbol.liga && futbol.liga.partidos) || []),
+    ...validos((futbol.champions && futbol.champions.partidos) || []),
+  ];
+  // Sin duplicados (un mismo partido podría venir por dos vías).
+  const vistos = new Map();
+  for (const p of todos) vistos.set(`${p.fecha}|${p.local}|${p.visitante}`, p);
+  return ordenar([...vistos.values()]).slice(0, n);
+}
+
+// ===================================================================
+// ====================  V2 — rediseño completo  ====================
+// ===================================================================
+// La disposición anterior (tiempo | finanzas | partidos, con las dos
+// noticias debajo a todo lo ancho) queda como "V1" — ya no se usa, pero
+// bloqueFinanzas/eur/pct/BTC_QTY se dejan tal cual porque el plan es
+// traer de vuelta Bitcoin y el plan de pensiones en una próxima pasada
+// de la V2, en vez de reescribirlos dos veces.
+
+// --- Estilo compartido de "tarjeta" (portada y deportes usan el mismo
+// material y la misma altura fija, para que el widget se lea como una
+// cuadrícula diseñada a propósito, no como piezas sueltas de distinto alto). ---
+const CARD_BG = Color.dynamic(new Color("#FDFBF4"), new Color("#232733"));
+const CARD_BORDE = Color.dynamic(new Color("#E3DDCB"), new Color("#363C49"));
+const CARD_H = 122;
+function tarjetaBase(contenedor, ancho, alto = CARD_H) {
+  const card = contenedor.addStack();
+  card.layoutVertically();
+  card.backgroundColor = CARD_BG;
+  card.cornerRadius = 11;
+  card.borderWidth = 1;
+  card.borderColor = CARD_BORDE;
+  card.size = new Size(ancho, alto);
+  return card;
+}
+
+// --- Cabecera de El Mundo, imitando el rasgo más reconocible de su logo
+// real: el globo azul entre "EL" y "MUNDO". ---
+function cabeceraMundo(contenedor) {
+  const fila = contenedor.addStack();
+  fila.layoutHorizontally();
+  fila.centerAlignContent();
+  fila.spacing = 2;
+  const el = fila.addText("EL");
+  el.font = Font.heavySystemFont(10);
+  el.textColor = DARK; // las letras van en negro; solo el globo del logo es azul
+  el.lineLimit = 1;
+  const globo = fila.addImage(SFSymbol.named("globe").image);
+  globo.imageSize = new Size(9.5, 9.5);
+  globo.tintColor = MUNDO_COLOR;
+  const mundo = fila.addText("MUNDO");
+  mundo.font = Font.heavySystemFont(10);
+  mundo.textColor = DARK;
+  mundo.lineLimit = 1;
+  mundo.minimumScaleFactor = 0.85; // red de seguridad; con el ancho actual no debería hacer falta encogerlo
+}
+
+// --- Portada: cabecera propia arriba (como el nombre real del periódico),
+// la foto debajo (si la hay) y el titular completo al final. ---
+function tarjetaPortada(contenedor, color, pintarCabecera, fuenteTitular, tamTitular, apertura, imagen, ancho) {
+  const card = tarjetaBase(contenedor, ancho);
+
+  const barra = card.addStack();
+  barra.size = new Size(0, 3);
+  barra.backgroundColor = color;
+
+  // Alineada a la izquierda con un pequeño margen, en vez de centrada con
+  // spacers a ambos lados: ese truco de "spacer + contenido + spacer" para
+  // centrar es justo el que Scriptable no mide bien (acababa recortando el
+  // texto aunque sobrara sitio). Alineado a la izquierda, como el resto de
+  // filas de esta misma tarjeta, el texto consigue todo el ancho real.
+  const cabecera = card.addStack();
+  cabecera.layoutHorizontally();
+  cabecera.setPadding(5, 7, 4, 7);
+  pintarCabecera(cabecera);
+
+  if (imagen) {
+    const foto = card.addImage(imagen);
+    foto.resizable = true;
+    foto.imageSize = new Size(ancho, 32);
+    foto.cornerRadius = 4;
+  }
+
+  const cuerpo = card.addStack();
+  cuerpo.layoutVertically();
+  cuerpo.setPadding(imagen ? 5 : 2, 7, 6, 7);
+
+  if (apertura && apertura.titulo) {
+    const titular = cuerpo.addText(apertura.titulo);
+    titular.font = new Font(fuenteTitular, tamTitular);
+    titular.textColor = DARK;
+    titular.lineLimit = 6;
+    // Encoger poco: si un titular largo no cabe, mejor que se corte con "…"
+    // a que vuelva a quedar en letra diminuta.
+    titular.minimumScaleFactor = 0.85;
+  } else {
+    const sinDato = cuerpo.addText("Sin titular disponible");
+    sinDato.font = Font.systemFont(9);
+    sinDato.textColor = MUTED;
+    sinDato.lineLimit = 3;
   }
 }
 
-async function buildWidget(data) {
+// --- Próxima F1 / MotoGP: cuenta regresiva en días + hora local, con una
+// pequeña insignia de color en vez de un icono de bandera. ---
+function diasHasta(iso) {
+  const d = new Date(iso);
+  if (isNaN(d)) return null;
+  // Compara por día natural en la zona horaria del usuario, no por 24h
+  // exactas: una carrera "mañana a las 2 de la madrugada" debe seguir
+  // contando como "mañana", no como "hoy" por unas pocas horas de margen.
+  const f = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" });
+  const hoy = new Date(f.format(new Date()) + "T00:00:00Z").getTime();
+  const dia = new Date(f.format(d) + "T00:00:00Z").getTime();
+  return Math.round((dia - hoy) / 86400000);
+}
+// Misma idea para cualquier fecha, pasada o futura: "Hoy", "Ayer", "Mañana",
+// "Hace N días" o "En N días" — nunca el nombre del día ni el día del mes.
+function etiquetaRelativa(n) {
+  if (n == null) return "";
+  if (n === 0) return "Hoy";
+  if (n === 1) return "Mañana";
+  if (n === -1) return "Ayer";
+  if (n > 1) return `En ${n} días`;
+  return `Hace ${-n} días`;
+}
+function proximaF1Info(f1) {
+  if (!f1) return null;
+  // /api/f1 ya resuelve cuál es "la próxima a disputarse": si la más cercana
+  // (cercana) aún no se ha corrido, es esa; si no, es la siguiente (proxima).
+  const r = (f1.cercana && !f1.cercana.disputada) ? f1.cercana : f1.proxima;
+  if (!r || !r.carrera) return null;
+  return { pais: r.pais || r.gp.replace(/^GP de /, ""), fecha: r.carrera, conHora: true };
+}
+function proximaMotoGPInfo(motogp) {
+  const r = motogp && motogp.proxima;
+  if (!r || !r.fecha) return null;
+  // El Worker ya intenta conseguir la hora real de la sesión de carrera;
+  // si no lo consigue (r.conHora=false), se enseña solo el día, nunca una
+  // medianoche falsa.
+  return { pais: r.pais || r.gp, fecha: r.fecha, conHora: !!r.conHora };
+}
+// Una carrera a más de 60 días es demasiado lejana: no se enseña todavía.
+function motorVisible(info) {
+  if (!info) return false;
+  const dias = diasHasta(info.fecha);
+  return dias != null && dias <= 60;
+}
+function insigniaMotor(contenedor, texto, color) {
+  const badge = contenedor.addStack();
+  badge.backgroundColor = color;
+  badge.cornerRadius = 4;
+  badge.setPadding(2, 6, 2, 6);
+  const t = badge.addText(texto);
+  t.font = Font.heavySystemFont(10.5);
+  t.textColor = Color.white();
+  t.lineLimit = 1;
+}
+function filaMotor(contenedor, texto, color, info) {
+  if (!motorVisible(info)) return;
+  const dias = diasHasta(info.fecha);
+  const fila = contenedor.addStack();
+  fila.layoutHorizontally();
+  fila.centerAlignContent();
+  fila.spacing = 6;
+  insigniaMotor(fila, texto, color);
+  const partes = [info.pais, etiquetaRelativa(dias)];
+  if (info.conHora) partes.push(fmtHora(info.fecha));
+  const txt = fila.addText(partes.filter(Boolean).join(" · "));
+  txt.font = Font.systemFont(11.5);
+  txt.textColor = DARK;
+  txt.lineLimit = 1;
+  txt.minimumScaleFactor = 0.75;
+}
+
+async function construirWidget() {
+  const [tiempo, futbol, mundo, f1, motogp] = await Promise.all([
+    getJSONSeguro("/api/tiempo"), getJSONSeguro("/api/futbol"),
+    getJSONSeguro("/api/mundo"),
+    getJSONSeguro("/api/f1"), getJSONSeguro("/api/motogp"),
+  ]);
+
+  const f1Info = proximaF1Info(f1);
+  const motogpInfo = proximaMotoGPInfo(motogp);
+  const hayMotor = motorVisible(f1Info) || motorVisible(motogpInfo);
+  // Con los escudos grandes, si debajo van F1/MotoGP solo caben 3 partidos.
+  const partidos = partidosProximos(futbol || {}, hayMotor ? 3 : 4);
+  const [escudos, fotoMundo] = await Promise.all([
+    cargarEscudos(partidos),
+    cargarImagenSegura(mundo && mundo.apertura && mundo.apertura.img),
+  ]);
+
   const w = new ListWidget();
-  w.setPadding(0, 0, 0, 0);
+  w.backgroundGradient = fondoWidget();
+  w.setPadding(12, 13, 10, 13);
+  w.refreshAfterDate = new Date(Date.now() + REFRESH_MIN * 60 * 1000);
+  w.url = BASE_URL + "/"; // tocar el widget abre siempre el propio panel, no el artículo
 
-  const topZoneColor = Color.dynamic(new Color("#c0c9d4", 0.8), new Color("#b2b6bc", 0.8));
-  const bottomZoneColor = Color.dynamic(new Color("#d3d9e1", 0.8), new Color("#c9ccd0", 0.8));
+  // Mismo ancho total que cuando había dos portadas (68+2+68+2+194): el hueco
+  // de El País se reparte entre una portada de El Mundo más ancha (para poder
+  // subir la letra sin que se encoja) y una tarjeta de deportes más grande.
+  const GAP = 3;
+  const ANCHO_PORTADA = 104;
+  const ANCHO_DEP = 227;
 
-  w.backgroundColor = topZoneColor;
+  const fila = w.addStack();
+  fila.layoutHorizontally();
 
-  const textColor = new Color("#1c1c1e");
-  const secondaryColor = new Color("#48484a");
+  // --- Izquierda: portada de El Mundo ---
+  tarjetaPortada(fila, MUNDO_COLOR, cabeceraMundo, "Georgia-Bold", 11, mundo && mundo.apertura, fotoMundo, ANCHO_PORTADA);
 
-  const family = config.widgetFamily || "medium";
+  fila.addSpacer(GAP);
 
-  const topSection = w.addStack();
-  topSection.backgroundColor = topZoneColor;
-  topSection.setPadding(12, 14, 10, 14);
-  topSection.layoutVertically();
+  // --- Derecha: tarjeta con los partidos y, debajo, próxima F1 / MotoGP ---
+  const PAD_DEP = 8;
+  const colDep = tarjetaBase(fila, ANCHO_DEP);
+  colDep.setPadding(6, PAD_DEP, 6, PAD_DEP);
+  colDep.spacing = 0; // el espaciado se controla a mano con addSpacer, sin un valor por defecto que se sume
 
-  const topRow = topSection.addStack();
-  topRow.layoutHorizontally();
-  topRow.centerAlignContent();
+  const anchoInterior = ANCHO_DEP - PAD_DEP * 2;
+  const ESCUDO = 16;
+  const FUENTE_EQUIPO = 12.5;
+  // Columna de ancho fijo para cada sigla de equipo, con margen para siglas
+  // anchas ("MÁL", "RMA") y minimumScaleFactor por si acaso: entre alinear
+  // perfecto y que se corte, que nunca se corte.
+  const ANCHO_EQUIPO = 30;
 
-  const btcStack = topRow.addStack();
-  btcStack.centerAlignContent();
-  const btcLabel = btcStack.addText(" BTC:");
-  btcLabel.font = Font.systemFont(13);
-  btcLabel.textColor = secondaryColor;
-  btcStack.addSpacer(3);
-  const btcTxt = btcStack.addText(
-    `${Math.round(data.bitcoin.eur).toLocaleString("es-ES")} €`
-  );
-  btcTxt.font = Font.semiboldSystemFont(15);
-  btcTxt.textColor = textColor;
-  if (typeof data.bitcoin.variacion_24h_pct === "number") {
-    btcStack.addSpacer(3);
-    const pct = data.bitcoin.variacion_24h_pct;
-    const pctTxt = btcStack.addText(`${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%`);
-    pctTxt.font = Font.systemFont(15);
-    pctTxt.textColor = pct >= 0 ? new Color("#1e7e34") : new Color("#b3261e");
+  if (partidos.length) {
+    partidos.forEach((p, i) => {
+      if (i > 0) colDep.addSpacer(hayMotor ? 4 : 6);
+      const filaP = colDep.addStack();
+      filaP.layoutHorizontally();
+      filaP.centerAlignContent();
+      filaP.spacing = 4;
+      filaP.size = new Size(anchoInterior, 0); // con ancho fijo, el spacer de abajo sí tiene sitio donde empujar
+
+      agregarEscudo(filaP, escudos.get(escudoLocal(p)), ESCUDO);
+      const colEq1 = filaP.addStack();
+      colEq1.size = new Size(ANCHO_EQUIPO, 0);
+      const eq1 = colEq1.addText(abrev(p.local));
+      eq1.font = Font.boldSystemFont(FUENTE_EQUIPO);
+      eq1.textColor = DARK;
+      eq1.lineLimit = 1;
+      eq1.minimumScaleFactor = 0.7;
+      eq1.rightAlignText();
+      const guion = filaP.addText("-");
+      guion.font = Font.boldSystemFont(FUENTE_EQUIPO);
+      guion.textColor = MUTED;
+      const colEq2 = filaP.addStack();
+      colEq2.size = new Size(ANCHO_EQUIPO, 0);
+      const eq2 = colEq2.addText(abrev(p.visitante));
+      eq2.font = Font.boldSystemFont(FUENTE_EQUIPO);
+      eq2.textColor = DARK;
+      eq2.lineLimit = 1;
+      eq2.minimumScaleFactor = 0.7;
+      eq2.leftAlignText();
+      agregarEscudo(filaP, escudos.get(escudoVisit(p)), ESCUDO);
+
+      filaP.addSpacer(); // empuja el resultado/hora al borde derecho, alineado
+
+      let sub;
+      if (p.estado === "final") sub = `${etiquetaRelativa(diasHasta(p.fecha))} ${p.gl}-${p.gv}`;
+      else if (p.estado === "en_juego") sub = `${p.gl ?? 0}-${p.gv ?? 0}·`;
+      else sub = `${etiquetaRelativa(diasHasta(p.fecha))} ${fmtHora(p.fecha)}`;
+      const subT = filaP.addText(sub);
+      subT.font = Font.semiboldSystemFont(11);
+      subT.textColor = p.estado === "en_juego" ? DOWN : MUTED;
+      subT.lineLimit = 1;
+      subT.minimumScaleFactor = 0.75;
+    });
+  } else {
+    const sinPartido = colDep.addText(futbol ? "Sin partidos" : "Partidos\nno disponibles");
+    sinPartido.font = Font.systemFont(12);
+    sinPartido.textColor = MUTED;
   }
 
-  topRow.addSpacer();
-
-  const meteoStack = topRow.addStack();
-  meteoStack.centerAlignContent();
-  const meteoLabel = meteoStack.addText("Pamplona:");
-  meteoLabel.font = Font.systemFont(13);
-  meteoLabel.textColor = secondaryColor;
-  meteoStack.addSpacer(3);
-  const meteoTxt = meteoStack.addText(`${data.tiempo.max}° / ${data.tiempo.min}°`);
-  meteoTxt.font = Font.semiboldSystemFont(15);
-  meteoTxt.textColor = textColor;
-  meteoStack.addSpacer(3);
-  const meteoIcon = meteoStack.addImage(
-    SFSymbol.named(data.tiempo.icono || "cloud.sun.fill").image
-  );
-  meteoIcon.imageSize = new Size(18, 18);
-  meteoIcon.tintColor = new Color("#0a5ba8");
-
-  const divider = w.addStack();
-  divider.size = new Size(0, 1);
-  divider.backgroundColor = new Color("#f5f5f7", 0.9);
-
-  const bottomSection = w.addStack();
-  bottomSection.backgroundColor = bottomZoneColor;
-  bottomSection.setPadding(10, 14, 10, 14);
-  bottomSection.layoutVertically();
-
-  const noticias = data.noticias || [];
-  const maxNoticias = family === "small" ? 1 : 2;
-
-  for (let i = 0; i < Math.min(maxNoticias, noticias.length); i++) {
-    if (i > 0) bottomSection.addSpacer(8);
-    const row = bottomSection.addStack();
-    row.layoutHorizontally();
-    const bullet = row.addText("•");
-    bullet.font = Font.boldSystemFont(13);
-    bullet.textColor = new Color("#0a5ba8");
-    row.addSpacer(5);
-    const titular = row.addText(noticias[i].toUpperCase());
-    titular.font = Font.boldSystemFont(13);
-    titular.textColor = textColor;
-    titular.lineLimit = family === "large" ? 3 : 2;
-    titular.minimumScaleFactor = 0.85;
+  if (hayMotor) {
+    // Separador corto y centrado, con más aire alrededor que el resto de
+    // filas: así se lee como un corte de sección hecho a propósito.
+    colDep.addSpacer(5);
+    const reglaFila = colDep.addStack();
+    reglaFila.layoutHorizontally();
+    reglaFila.size = new Size(anchoInterior, 0);
+    reglaFila.addSpacer();
+    const regla = reglaFila.addStack();
+    regla.size = new Size(30, 2);
+    regla.cornerRadius = 1;
+    regla.backgroundColor = CARD_BORDE;
+    reglaFila.addSpacer();
+    colDep.addSpacer(5);
+    filaMotor(colDep, "F1", F1_COLOR, f1Info);
+    if (motorVisible(f1Info) && motorVisible(motogpInfo)) colDep.addSpacer(3);
+    filaMotor(colDep, "GP", MOTOGP_COLOR, motogpInfo);
   }
 
-  bottomSection.addSpacer();
+  w.addSpacer(6);
 
-  let footerStr = fmtHora(data.actualizado);
-  if (data.vuelos && family !== "small") {
-    const marca = data.vuelos_verificado === false ? "*" : "";
-    footerStr += ` · ${data.vuelos}${marca}`;
+  // --- Pie: tiempo a la izquierda, hora de actualización a la derecha ---
+  const filaInf = w.addStack();
+  filaInf.layoutHorizontally();
+  filaInf.centerAlignContent();
+  // Margen con padding, no con un spacer suelto al principio: un spacer
+  // inicial en una fila sin nada delante no siempre deja hueco de verdad.
+  filaInf.setPadding(0, 10, 0, 0);
+
+  if (tiempo && tiempo.actual) {
+    const ic = filaInf.addImage(SFSymbol.named(simboloTiempo(tiempo.actual.codigo, tiempo.actual.esDeDia)).image);
+    ic.imageSize = new Size(19, 19);
+    ic.tintColor = colorTiempo(tiempo.actual.codigo, tiempo.actual.esDeDia);
+    filaInf.addSpacer(4);
+    const t = filaInf.addText(`${Math.round(tiempo.actual.temp)}°`);
+    t.font = Font.boldSystemFont(16);
+    t.textColor = DARK;
+    filaInf.addSpacer(6);
+    // Hoy un poco más grande que mañana, para que se note cuál es el principal.
+    const tmin = filaInf.addText(`${Math.round(tiempo.actual.min)}°`);
+    tmin.font = Font.semiboldSystemFont(11.5);
+    tmin.textColor = new Color("#2F7ED8");
+    const barra = filaInf.addText("/");
+    barra.font = Font.systemFont(11.5);
+    barra.textColor = MUTED;
+    const tmax = filaInf.addText(`${Math.round(tiempo.actual.max)}°`);
+    tmax.font = Font.semiboldSystemFont(11.5);
+    tmax.textColor = new Color("#E0443A");
+
+    const manana = tiempo.dias && tiempo.dias[1];
+    if (manana) {
+      filaInf.addSpacer(10);
+      const etqManana = filaInf.addText("Mañana:");
+      etqManana.font = Font.systemFont(10);
+      etqManana.textColor = MUTED;
+      filaInf.addSpacer(3);
+      const icManana = filaInf.addImage(SFSymbol.named(simboloTiempo(manana.c, true)).image);
+      icManana.imageSize = new Size(12, 12);
+      icManana.tintColor = colorTiempo(manana.c, true);
+      filaInf.addSpacer(2);
+      const tminM = filaInf.addText(`${Math.round(manana.min)}°`);
+      tminM.font = Font.semiboldSystemFont(10);
+      tminM.textColor = new Color("#2F7ED8");
+      const barraM = filaInf.addText("/");
+      barraM.font = Font.systemFont(10);
+      barraM.textColor = MUTED;
+      const tmaxM = filaInf.addText(`${Math.round(manana.max)}°`);
+      tmaxM.font = Font.semiboldSystemFont(10);
+      tmaxM.textColor = new Color("#E0443A");
+    }
+  } else {
+    const sinTiempo = filaInf.addText("Tiempo no disponible");
+    sinTiempo.font = Font.systemFont(10);
+    sinTiempo.textColor = MUTED;
   }
-  const footer = bottomSection.addText(footerStr);
-  footer.font = Font.systemFont(9);
-  footer.textColor = secondaryColor;
-  footer.lineLimit = 1;
-  footer.minimumScaleFactor = 0.7;
+
+  filaInf.addSpacer();
+
+  const stamp = filaInf.addText("Actualizado " + new Date().toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit", timeZone: TZ }));
+  stamp.font = Font.systemFont(9);
+  stamp.textColor = MUTED;
 
   return w;
 }
 
-let widget;
-try {
-  const data = await getData();
-  widget = await buildWidget(data);
-} catch (e) {
-  widget = new ListWidget();
-  const errTxt = widget.addText("No se pudieron cargar los datos");
-  errTxt.font = Font.systemFont(12);
-  errTxt.textColor = Color.red();
+// ===== Widget de pantalla bloqueada (accessoryRectangular) =====
+// Formato mínimo: solo texto en blanco (iOS aplica su propio tintado ahí, los
+// colores/gradientes normales no se respetan), sin escudos ni gráficos.
+// Dos columnas: tiempo de Pamplona a la izquierda (icono, temperatura grande,
+// máx/mín pequeña debajo) y, a la derecha, solo los partidos de HOY.
+async function construirWidgetBloqueo() {
+  const [tiempo, futbol] = await Promise.all([getJSONSeguro("/api/tiempo"), getJSONSeguro("/api/futbol")]);
+
+  // Partidos de hoy: finalizados, en juego, o programados para hoy pero que
+  // aún no han empezado (esos se muestran con su hora en vez de marcador).
+  const resultadosHoy = partidosProximos(futbol || {}, 10)
+    .filter(p => (p.estado === "final" || p.estado === "en_juego" || p.estado === "proximo") && esHoy(p.fecha));
+
+  const w = new ListWidget();
+  w.setPadding(2, 6, 2, 6);
+  w.refreshAfterDate = new Date(Date.now() + REFRESH_MIN * 60 * 1000);
+  w.url = BASE_URL + "/";
+
+  if (!resultadosHoy.length) {
+    // Sin partidos hoy: el tiempo ocupa todo el ancho, con más tamaño al no
+    // tener que compartir sitio con la columna de partidos.
+    w.addSpacer();
+    const filaIcono = w.addStack();
+    filaIcono.layoutHorizontally();
+    filaIcono.centerAlignContent();
+    filaIcono.spacing = 8;
+    if (tiempo && tiempo.actual) {
+      const icono = filaIcono.addImage(SFSymbol.named(simboloTiempo(tiempo.actual.codigo, tiempo.actual.esDeDia)).image);
+      icono.imageSize = new Size(24, 24);
+      icono.tintColor = Color.white();
+      const temp = filaIcono.addText(`${Math.round(tiempo.actual.temp)}°`);
+      temp.font = Font.semiboldSystemFont(34);
+      temp.textColor = Color.white();
+    } else {
+      const txt = filaIcono.addText("Tiempo no disponible");
+      txt.font = Font.systemFont(13);
+      txt.textColor = Color.white();
+    }
+    if (tiempo && tiempo.actual) {
+      const rango = w.addText(`Máx ${Math.round(tiempo.actual.max)}° · Mín ${Math.round(tiempo.actual.min)}°`);
+      rango.font = Font.boldSystemFont(13);
+      rango.textColor = Color.white();
+      rango.centerAlignText();
+    }
+    w.addSpacer();
+    return w;
+  }
+
+  // --- Con partidos hoy: dos columnas (tiempo compacto a la izquierda, partidos a la derecha) ---
+  const fila = w.addStack();
+  fila.layoutHorizontally();
+  fila.centerAlignContent();
+  fila.spacing = 6;
+
+  const colTiempo = fila.addStack();
+  colTiempo.layoutVertically();
+  colTiempo.centerAlignContent();
+  colTiempo.spacing = 0;
+  // Sin ancho fijo: un número de dos dígitos ("20°") necesita más sitio que
+  // uno de uno ("9°"), y forzar un ancho igual para ambos recortaba el texto
+  // aunque sobrara espacio.
+  if (tiempo && tiempo.actual) {
+    const icono = colTiempo.addImage(SFSymbol.named(simboloTiempo(tiempo.actual.codigo, tiempo.actual.esDeDia)).image);
+    icono.imageSize = new Size(13, 13);
+    icono.tintColor = Color.white();
+    const temp = colTiempo.addText(`${Math.round(tiempo.actual.temp)}°`);
+    temp.font = Font.semiboldSystemFont(23);
+    temp.textColor = Color.white();
+    temp.centerAlignText();
+    const rango = colTiempo.addText(`${Math.round(tiempo.actual.max)}°/${Math.round(tiempo.actual.min)}°`);
+    rango.font = Font.boldSystemFont(10);
+    rango.textColor = Color.white();
+    rango.centerAlignText();
+  } else {
+    const txt = colTiempo.addText("—");
+    txt.font = Font.systemFont(13);
+    txt.textColor = Color.white();
+  }
+
+  const colDep = fila.addStack();
+  colDep.layoutVertically();
+  colDep.centerAlignContent();
+  colDep.spacing = 3;
+  for (const p of resultadosHoy.slice(0, 2)) {
+    let centro;
+    if (p.estado === "proximo") centro = fmtHora(p.fecha);
+    else centro = `${p.gl ?? 0}-${p.gv ?? 0}${p.estado === "en_juego" ? "·" : ""}`;
+    const filaP = colDep.addText(`${abrev(p.local)} ${centro} ${abrev(p.visitante)}`);
+    filaP.font = Font.semiboldSystemFont(11);
+    filaP.textColor = Color.white();
+    filaP.lineLimit = 1;
+  }
+
+  return w;
 }
 
-widget.refreshAfterDate = new Date(Date.now() + 30 * 60 * 1000);
+// Bloque financiero de dos líneas, sin título: un icono de color identifica la
+// fuente. Primera línea: importe principal (o la variación, si no hay importe)
+// con la variación de 24h al lado. Segunda: la equivalencia en euros.
+function bloqueFinanzas(contenedor, simbolo, colorIcono, principal, cambio24, segunda, extra, colorExtra) {
+  const col = contenedor.addStack();
+  col.layoutVertically();
+  col.spacing = 1;
 
-if (config.runsInWidget) {
-  Script.setWidget(widget);
-} else {
-  await widget.presentMedium();
+  const fila1 = col.addStack();
+  fila1.layoutHorizontally();
+  fila1.centerAlignContent();
+  fila1.spacing = 3;
+
+  const icono = fila1.addImage(SFSymbol.named(simbolo).image);
+  icono.imageSize = new Size(11, 11);
+  icono.tintColor = colorIcono;
+
+  if (principal) {
+    const val = fila1.addText(principal);
+    val.font = Font.boldSystemFont(13);
+    val.textColor = DARK;
+    val.lineLimit = 1;
+    val.minimumScaleFactor = 0.8;
+  }
+  if (cambio24 != null && !isNaN(cambio24)) {
+    const chip = fila1.addText(pct(cambio24) + " 24h");
+    chip.font = Font.semiboldSystemFont(principal ? 9 : 12);
+    chip.textColor = cambio24 >= 0 ? UP : DOWN;
+    chip.lineLimit = 1;
+  }
+
+  if (segunda || extra) {
+    const fila2 = col.addStack();
+    fila2.layoutHorizontally();
+    fila2.centerAlignContent();
+    fila2.spacing = 4;
+    fila2.addSpacer(14); // alineado bajo el texto, no bajo el icono
+
+    if (segunda) {
+      const s2 = fila2.addText(segunda);
+      s2.font = Font.semiboldSystemFont(12);
+      s2.textColor = DARK;
+      s2.lineLimit = 1;
+      s2.minimumScaleFactor = 0.8;
+    }
+    if (extra) {
+      const ex = fila2.addText(extra);
+      ex.font = colorExtra ? Font.semiboldSystemFont(9) : Font.systemFont(9);
+      ex.textColor = colorExtra || MUTED;
+      ex.lineLimit = 1;
+    }
+  }
+}
+
+async function errorWidgetBloqueo(e) {
+  const w = new ListWidget();
+  w.setPadding(2, 6, 2, 6);
+  const t = w.addText("Panel no disponible");
+  t.font = Font.systemFont(11);
+  t.textColor = Color.white();
+  w.refreshAfterDate = new Date(Date.now() + 5 * 60 * 1000);
+  return w;
+}
+
+async function errorWidget(e) {
+  const w = new ListWidget();
+  w.backgroundGradient = fondoWidget();
+  w.setPadding(14, 14, 14, 14);
+  const t = w.addText("No se pudo cargar el panel");
+  t.font = Font.boldSystemFont(13);
+  t.textColor = DARK;
+  const sub = w.addText(String((e && e.message) || e));
+  sub.font = Font.systemFont(10);
+  sub.textColor = MUTED;
+  w.refreshAfterDate = new Date(Date.now() + 5 * 60 * 1000);
+  return w;
+}
+
+const esBloqueo = typeof config.widgetFamily === "string" && config.widgetFamily.startsWith("accessory");
+
+let widget;
+try {
+  widget = esBloqueo ? await construirWidgetBloqueo() : await construirWidget();
+} catch (e) {
+  widget = esBloqueo ? await errorWidgetBloqueo(e) : await errorWidget(e);
+}
+
+Script.setWidget(widget);
+if (!config.runsInWidget) {
+  if (esBloqueo) await widget.presentAccessoryRectangular();
+  else await widget.presentMedium();
 }
 Script.complete();
