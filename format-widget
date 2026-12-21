@@ -70,16 +70,21 @@ function leerCache(path) {
 // req.timeoutInterval no siempre se respeta en Scriptable (una petición puede
 // quedarse colgada sin resolver ni fallar nunca, sobre todo si iOS está
 // regenerando muchos widgets a la vez, p.ej. al cambiar el modo de apariencia).
-// conLimite() pone un tope nuestro, en JS puro, que SIEMPRE se cumple: si se
-// llega al límite, nos quedamos con el valor por defecto y seguimos, en vez
-// de dejar que el widget entero se quede colgado hasta que Scriptable lo mate
-// con "Received timeout when running script.".
+// conLimite() pone un tope nuestro que SIEMPRE se cumple: si se llega al
+// límite, nos quedamos con el valor por defecto y seguimos, en vez de dejar
+// que el widget entero se quede colgado hasta que Scriptable lo mate con
+// "Received timeout when running script.". Scriptable no tiene setTimeout
+// (no es un navegador ni Node): el temporizador se hace con su propia clase
+// Timer, en segundos.
 function conLimite(promesa, ms, porDefecto) {
   return new Promise((resolve) => {
-    const t = setTimeout(() => resolve(porDefecto), ms);
+    let listo = false;
+    Timer.schedule(ms / 1000, false, () => {
+      if (!listo) { listo = true; resolve(porDefecto); }
+    });
     promesa.then(
-      (v) => { clearTimeout(t); resolve(v); },
-      () => { clearTimeout(t); resolve(porDefecto); }
+      (v) => { if (!listo) { listo = true; resolve(v); } },
+      () => { if (!listo) { listo = true; resolve(porDefecto); } }
     );
   });
 }
@@ -781,15 +786,6 @@ async function errorWidgetBloqueo(e) {
     t.font = Font.systemFont(11);
     t.textColor = Color.white();
   }
-  // Temporal: motivo real del fallo, para saber por qué se cayó al resumen en
-  // caché en vez de mostrar el panel normal (quitar en cuanto quede claro).
-  if (e) {
-    const diag = w.addText(String((e && e.message) || e));
-    diag.font = Font.systemFont(7);
-    diag.textColor = Color.white();
-    diag.lineLimit = 1;
-    diag.minimumScaleFactor = 0.5;
-  }
   w.refreshAfterDate = new Date(Date.now() + 5 * 60 * 1000);
   return w;
 }
@@ -818,15 +814,6 @@ async function errorWidget(e) {
     const sub = w.addText(String((e && e.message) || e));
     sub.font = Font.systemFont(10);
     sub.textColor = MUTED;
-  }
-  // Temporal: motivo real del fallo, para saber por qué se cayó al resumen en
-  // caché en vez de mostrar el panel normal (quitar en cuanto quede claro).
-  if (e && partes.length) {
-    const diag = w.addText(String((e && e.message) || e));
-    diag.font = Font.systemFont(8);
-    diag.textColor = MUTED;
-    diag.lineLimit = 2;
-    diag.minimumScaleFactor = 0.6;
   }
   w.refreshAfterDate = new Date(Date.now() + 5 * 60 * 1000);
   return w;
