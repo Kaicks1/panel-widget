@@ -40,7 +40,7 @@ function fondoWidget() {
 
 async function getJSON(path) {
   const req = new Request(BASE_URL + path);
-  req.timeoutInterval = 8;
+  req.timeoutInterval = 10;
   const datos = await req.loadJSON();
   if (datos && datos.error) throw new Error(datos.error); // el Worker devuelve {error:...} en vez de tirar la petición
   return datos;
@@ -104,7 +104,7 @@ async function getJSONSeguro(path) {
       return anterior;
     }
   })();
-  return conLimite(intento, 6000, anterior);
+  return conLimite(intento, 10000, anterior);
 }
 
 function eur(v, d = 0) {
@@ -214,13 +214,13 @@ async function cargarEscudos(partidos) {
     const intento = (async () => {
       try {
         const req = new Request(url);
-        req.timeoutInterval = 5;
+        req.timeoutInterval = 7;
         const img = await req.loadImage();
         try { fm.writeImage(rutaImagenCache(url), img); } catch (e) { /* si no se puede guardar, se sigue sin caché */ }
         return img;
       } catch (e) { return anterior; /* sin red, nos quedamos con el escudo ya guardado */ }
     })();
-    const img = await conLimite(intento, 4000, anterior);
+    const img = await conLimite(intento, 7000, anterior);
     if (img) mapa.set(url, img);
   }));
   return mapa;
@@ -239,11 +239,11 @@ async function cargarImagenSegura(url) {
   const intento = (async () => {
     try {
       const req = new Request(url);
-      req.timeoutInterval = 6;
+      req.timeoutInterval = 8;
       return await req.loadImage();
     } catch (e) { return null; }
   })();
-  return conLimite(intento, 4000, null);
+  return conLimite(intento, 8000, null);
 }
 
 // Orden siempre cronológico, del más antiguo (arriba) al más reciente/futuro
@@ -825,6 +825,16 @@ async function errorWidget(e) {
       t.lineLimit = 1;
       t.minimumScaleFactor = 0.7;
     });
+    // DIAGNÓSTICO TEMPORAL: muestra la causa real del fallo para depurar.
+    // Quitar esta línea en cuanto confirmemos que el widget vuelve a ir bien.
+    if (e) {
+      w.addSpacer(4);
+      const diag = w.addText(String((e && e.message) || e));
+      diag.font = Font.systemFont(8);
+      diag.textColor = MUTED;
+      diag.lineLimit = 2;
+      diag.minimumScaleFactor = 0.6;
+    }
   } else {
     const t = w.addText("No se pudo cargar el panel");
     t.font = Font.boldSystemFont(13);
@@ -842,13 +852,13 @@ const esBloqueo = typeof config.widgetFamily === "string" && config.widgetFamily
 // Red de seguridad final: cada llamada de red ya tiene su propio tope (ver
 // conLimite), pero por si algo se escapara igualmente nos quedamos colgados,
 // esto pone un límite duro al conjunto. Así nunca debería llegar a saltar el
-// "Received timeout when running script." de Scriptable: antes de esos ~15s
+// "Received timeout when running script." de Scriptable: antes de esos ~26s
 // renunciamos nosotros mismos y mostramos el error (que a su vez usa lo
 // último en caché siempre que puede).
 let widget;
 try {
   const construir = esBloqueo ? construirWidgetBloqueo() : construirWidget();
-  widget = await conLimite(construir, 15000, "AGOTADO");
+  widget = await conLimite(construir, 26000, "AGOTADO");
   if (widget === "AGOTADO") throw new Error("Tardó demasiado en responder");
 } catch (e) {
   widget = esBloqueo ? await errorWidgetBloqueo(e) : await errorWidget(e);
