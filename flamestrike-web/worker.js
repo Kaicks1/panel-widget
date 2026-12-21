@@ -243,7 +243,7 @@ ${home ? '<link rel="preload" href="/img/hero.866464c2.webp" as="image"><link re
 </div></header>
 <main>${body}</main>
 <footer><div class="wrap">
-  <div class="fb">${LOGO('', 30)}<span>© ${new Date().getFullYear()} ${E.nombre} · CIF ${E.cif}</span></div>
+  <div class="fb">${LOGO('', 30)}<span>© __YEAR__ ${E.nombre} · CIF ${E.cif}</span></div>
   <nav aria-label="Legal"><a href="/aviso-legal">Aviso legal</a><a href="/privacidad">Privacidad</a><a href="/cookies">Cookies</a></nav>
 </div></footer>
 <script>${JS}</script>
@@ -402,7 +402,8 @@ export default {
     }
 
     const html = PAGES[path];
-    return new Response(html || NOT_FOUND, {
+    // En Workers el reloj vale 1970 fuera de una petición: el año se pone aquí, en cada respuesta.
+    return new Response((html || NOT_FOUND).replace('__YEAR__', new Date().getUTCFullYear()), {
       status: html ? 200 : 404,
       headers: { ...SEC, 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': html ? 'public, max-age=0, must-revalidate' : 'no-store' },
     });
