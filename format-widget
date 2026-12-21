@@ -781,6 +781,15 @@ async function errorWidgetBloqueo(e) {
     t.font = Font.systemFont(11);
     t.textColor = Color.white();
   }
+  // Temporal: motivo real del fallo, para saber por qué se cayó al resumen en
+  // caché en vez de mostrar el panel normal (quitar en cuanto quede claro).
+  if (e) {
+    const diag = w.addText(String((e && e.message) || e));
+    diag.font = Font.systemFont(7);
+    diag.textColor = Color.white();
+    diag.lineLimit = 1;
+    diag.minimumScaleFactor = 0.5;
+  }
   w.refreshAfterDate = new Date(Date.now() + 5 * 60 * 1000);
   return w;
 }
@@ -809,6 +818,15 @@ async function errorWidget(e) {
     const sub = w.addText(String((e && e.message) || e));
     sub.font = Font.systemFont(10);
     sub.textColor = MUTED;
+  }
+  // Temporal: motivo real del fallo, para saber por qué se cayó al resumen en
+  // caché en vez de mostrar el panel normal (quitar en cuanto quede claro).
+  if (e && partes.length) {
+    const diag = w.addText(String((e && e.message) || e));
+    diag.font = Font.systemFont(8);
+    diag.textColor = MUTED;
+    diag.lineLimit = 2;
+    diag.minimumScaleFactor = 0.6;
   }
   w.refreshAfterDate = new Date(Date.now() + 5 * 60 * 1000);
   return w;
