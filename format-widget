@@ -572,10 +572,11 @@ async function construirWidget() {
   const ANCHO_FOTO = 128;
   const GAP = 4;
   const ANCHO_DER = 202;
-  // Más bajo que la primera estimación: con 168 el titular y la píldora del
-  // tiempo se salían del hueco real del widget mediano en el móvil y se
-  // cortaban. 154 deja margen de sobra.
-  const ALTO = 154;
+  // 158pt es el alto real que Apple documenta para el widget mediano en
+  // iPhones de 6.1" (338×158): con 168 nos pasábamos y se cortaba el
+  // titular/la píldora; con 154 nos quedábamos cortos y sobraba hueco
+  // arriba. Este es el valor correcto, no una estimación.
+  const ALTO = 158;
 
   const w = new ListWidget();
   w.backgroundGradient = fondoFotoHero();
