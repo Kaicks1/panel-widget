@@ -24,9 +24,10 @@ const ASSETS = __ASSETS__;
 const LOGO = (cls = 'mark', size = 38) => `<img class="${cls}" src="/img/logo.webp" alt="" width="${size}" height="${size}">`;
 
 const CSS = `
+@font-face{font-family:'Archivo';font-style:normal;font-weight:400 600;font-stretch:125%;font-display:swap;src:url(/f/archivo.woff2) format('woff2')}
 @font-face{font-family:'Montserrat';font-style:normal;font-weight:300 700;font-display:swap;src:url(/f/montserrat.woff2) format('woff2')}
 :root{--bg:#02020a;--ink:#f6f3ee;--mute:#a3a0b4;--am:#ffc46b;--or:#ff8a1f;--fi:#ff5a0a;--bl:#3b74ff;--bl2:#6fa0ff;--line:rgba(255,170,90,.14);
---grad:linear-gradient(100deg,#ffd893,var(--or) 50%,var(--fi));--font:'Montserrat',system-ui,sans-serif}
+--grad:linear-gradient(100deg,#ffd893,var(--or) 50%,var(--fi));--font:'Montserrat',system-ui,sans-serif;--logo:'Archivo','Montserrat',system-ui,sans-serif}
 *{box-sizing:border-box;margin:0;padding:0}
 html{overflow-x:clip;scroll-behavior:smooth;-webkit-text-size-adjust:100%}
 body{background:var(--bg);color:var(--ink);font-family:var(--font);font-size:16.5px;line-height:1.7;overflow-x:clip;-webkit-font-smoothing:antialiased}
@@ -49,7 +50,7 @@ img{display:block;max-width:100%}
 header.nav{position:fixed;top:0;left:0;right:0;z-index:50;transition:background .3s,border-color .3s;border-bottom:1px solid transparent}
 header.nav.solid{background:rgba(2,2,10,.75);backdrop-filter:blur(14px) saturate(1.4);-webkit-backdrop-filter:blur(14px) saturate(1.4);border-color:var(--line)}
 .nav .wrap{display:flex;align-items:center;justify-content:space-between;height:74px}
-.brand{display:flex;align-items:center;gap:12px;text-decoration:none;font-weight:500;letter-spacing:.32em;font-size:14px}
+.brand{display:flex;align-items:center;gap:12px;text-decoration:none;font-family:var(--logo);font-stretch:125%;font-weight:480;letter-spacing:.2em;font-size:14px}
 .mark{width:38px;height:38px;filter:drop-shadow(0 0 10px rgba(255,138,31,.5))}
 .nav ul{display:flex;gap:34px;list-style:none}
 .nav ul a{text-decoration:none;font-size:12.5px;font-weight:500;letter-spacing:.22em;text-transform:uppercase;color:var(--mute);transition:color .2s;position:relative}
@@ -72,7 +73,7 @@ header.nav.solid{background:rgba(2,2,10,.75);backdrop-filter:blur(14px) saturate
 .emblem:after{content:"";position:absolute;inset:6%;border-radius:50%;background:radial-gradient(circle,rgba(255,138,31,.22),transparent 65%);z-index:-1;animation:breathe 4s ease-in-out infinite}
 @keyframes float{50%{transform:translateY(-10px) rotate(-2deg)}}
 @keyframes breathe{50%{transform:scale(1.25);opacity:.5}}
-h1.title{font-weight:500;font-size:clamp(28px,4.6vw,70px);letter-spacing:.3em;line-height:1.1;margin-right:-.3em;
+h1.title{font-family:var(--logo);font-stretch:125%;font-weight:480;font-size:clamp(26px,4.4vw,66px);letter-spacing:.2em;line-height:1.1;margin-right:-.2em;
 background:linear-gradient(100deg,#fff 0%,#fff 40%,#ffd893 48%,#fff 56%,#fff 100%);background-size:300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:shine 7s ease-in-out infinite}
 @keyframes shine{from{background-position:100% 0}to{background-position:-100% 0}}
 .flare{position:relative;width:100%;max-width:min(760px,100%);height:2px;margin:26px 0 28px;background:linear-gradient(90deg,transparent,var(--fi) 15%,var(--or) 50%,var(--fi) 85%,transparent);box-shadow:0 0 14px var(--or),0 0 34px rgba(255,90,10,.6)}
@@ -164,12 +165,12 @@ footer a:hover{color:var(--ink)}
   .nav ul a{display:block;padding:16px 0;font-size:14px;border-bottom:1px solid var(--line)}
   .open ul{transform:none}
   .burger{display:block}
-  .brand{font-size:12px;letter-spacing:.26em}
+  .brand{font-size:12px;letter-spacing:.18em}
   .hero{text-align:center}
   .hero .wrap{align-items:center}
   .hero .bg{background-position:62% center}
   .hero:before{background:radial-gradient(ellipse at center,rgba(2,2,10,.55),rgba(2,2,10,.85) 75%),linear-gradient(180deg,rgba(2,2,10,.5),transparent 30%,transparent 70%,var(--bg))}
-  h1.title{font-size:7.2vw}
+  h1.title{font-size:7.6vw}
   .cta{justify-content:center}
   .cards,.contact{grid-template-columns:1fr}
   .card{min-height:380px}
@@ -223,6 +224,7 @@ function page({ title, desc, path, body, home = false }) {
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/img/icon.png" type="image/png">
 <link rel="apple-touch-icon" href="/img/apple.png">
+<link rel="preload" href="/f/archivo.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/f/montserrat.woff2" as="font" type="font/woff2" crossorigin>
 ${home ? '<link rel="preload" href="/img/hero.webp" as="image"><link rel="preload" href="/img/logo.webp" as="image">' : ''}
 <script type="application/ld+json">${JSON.stringify({
