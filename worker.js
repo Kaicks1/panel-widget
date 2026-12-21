@@ -468,8 +468,11 @@ async function tsdbPartidos(nombre, label, filtroLiga, cuantos, clave){
   ]);
   const ok = e => (!filtroLiga || filtroLiga.test(e.strLeague||"")) && (!clave || clave.test(norm((e.strHomeTeam||"")+" "+(e.strAwayTeam||""))));
   const out=[], now=Date.now();
+  // Pasadas 24h de un partido, se prefiere ya enseñar el siguiente antes que
+  // seguir mostrando ese resultado (antes eran 48h, demasiado tiempo viendo
+  // "hace 2 días" cuando ya había un partido nuevo más relevante que enseñar).
   const reciente = last.filter(ok).map(e=>tsdbMatch(e,label,"final"))
-    .filter(p=>now-new Date(p.fecha) < 2*DAY).at(-1);
+    .filter(p=>now-new Date(p.fecha) < DAY).at(-1);
   if(reciente) out.push(reciente);
   for(const e of next.filter(ok)){
     if(out.length >= (cuantos||1)) break;
@@ -503,6 +506,38 @@ async function espnEvents(league){
   if(!seen.size && errors.length) throw new Error("ESPN: "+errors[0]);
   return [...seen.values()];
 }
+// Otras competiciones de los 3 equipos de LaLiga que seguimos (Copa del Rey,
+// Supercopa de España), con el mismo código de liga que usa ESPN para esp.1.
+// Si alguno de estos códigos no existiera o ESPN no tuviera datos, el intento
+// simplemente no añade nada (catch a []), sin romper el resto.
+const CLUB_COMPS_EXTRA = ["esp.copa_del_rey", "esp.super_cup"];
+async function eventosCompeticion(liga){
+  const r = (a,b) => `${ymd(new Date(Date.now()-a*DAY))}-${ymd(new Date(Date.now()+b*DAY))}`;
+  for(const q of [`dates=${r(10,150)}&limit=300`, `dates=${r(5,250)}&limit=300`]){
+    try{ const j = await get(`${ESPN}${liga}/scoreboard?${q}`); if(j.events && j.events.length) return j.events; }catch(e){}
+  }
+  return [];
+}
+// Partidos de Barcelona, Real Madrid y Osasuna en CUALQUIER competición, no
+// solo LaLiga: Copa del Rey, Supercopa y amistosos (vía el calendario propio
+// de cada equipo, que ESPN no limita a una sola competición) también cuentan
+// para decidir cuál es su próximo o último partido.
+async function eventosClub(){
+  const [liga, ...extra] = await Promise.all([
+    espnEvents("esp.1").catch(()=>[]),
+    ...CLUB_COMPS_EXTRA.map(eventosCompeticion),
+  ]);
+  const calendarios = await Promise.all(TEAM_IDS["esp.1"].flatMap(id => [
+    get(`${ESPN}esp.1/teams/${id}/schedule`).then(j=>j.events||[]).catch(()=>[]),
+    get(`${ESPN}esp.1/teams/${id}/schedule?fixture=true`).then(j=>j.events||[]).catch(()=>[]),
+  ]));
+  const seen = new Map();
+  [liga, ...extra, ...calendarios].flat().forEach(e => {
+    const clave = e.id || (e.date+(e.name||e.shortName||""));
+    seen.set(clave, e);
+  });
+  return [...seen.values()];
+}
 const enlaceEvento = (e) => {
   const l = (e.links || []).find(x => x && typeof x.href === "string" && /^https?:/.test(x.href));
   return l ? l.href : "";
@@ -521,12 +556,16 @@ function pickMatch(events,label,key){
       gl:estado==="proximo"?null:scoreOf(h.score),gv:estado==="proximo"?null:scoreOf(a.score),fecha:e.date};};
   const now=Date.now();
   const live=evs.find(e=>stateOf(e)==="in"); if(live) return toP(live,"en_juego");
-  const recent=evs.filter(e=>stateOf(e)==="post"&&now-new Date(e.date)<2*DAY).at(-1); if(recent) return toP(recent,"final");
+  // Pasadas 24h de un partido, se prefiere ya enseñar el siguiente antes que
+  // seguir mostrando ese resultado.
+  const recent=evs.filter(e=>stateOf(e)==="post"&&now-new Date(e.date)<DAY).at(-1); if(recent) return toP(recent,"final");
   const next=evs.find(e=>stateOf(e)==="pre"&&new Date(e.date)>now-3*36e5); if(next) return toP(next,"proximo");
   const past=evs.filter(e=>stateOf(e)==="post").at(-1); if(past) return toP(past,"final");
   return {equipo:label,estado:"sin_partido"};
 }
-const NAT_LEAGUES = ["fifa.worldq.uefa","uefa.nations","fifa.friendly","fifa.world","uefa.euroq"];
+// Todas las competiciones de selecciones que nos interesan de España: no solo
+// clasificatorios, también los torneos finales (Mundial, Eurocopa) y amistosos.
+const NAT_LEAGUES = ["fifa.worldq.uefa","uefa.nations","fifa.friendly","fifa.world","uefa.euroq","uefa.euro"];
 const COMPETICIONES = {
   "fifa.worldq.uefa":"Clasificación Mundial", "uefa.nations":"Liga de Naciones", "fifa.friendly":"Amistoso",
   "fifa.world":"Mundial", "uefa.euroq":"Clasificación Eurocopa", "uefa.euro":"Eurocopa"
@@ -564,7 +603,9 @@ async function selEspana(){
       escudoL:logo(h.team), escudoV:logo(a.team),
       gl:estado==="proximo"?null:scoreOf(h.score), gv:estado==="proximo"?null:scoreOf(a.score), fecha:e.date }; };
   const live = evs.find(e=>stateOf(e)==="in"); if(live) out.push(toP(live,"en_juego"));
-  const recent = evs.filter(e=>stateOf(e)==="post" && now-new Date(e.date)<2*DAY).at(-1);
+  // Pasadas 24h de un partido, se prefiere ya enseñar el siguiente antes que
+  // seguir mostrando ese resultado.
+  const recent = evs.filter(e=>stateOf(e)==="post" && now-new Date(e.date)<DAY).at(-1);
   if(recent && !out.length) out.push(toP(recent,"final"));
   for(const e of evs){ if(out.length>=5) break; if(stateOf(e)==="pre" && new Date(e.date)>now-3*36e5) out.push(toP(e,"proximo")); }
   return out;
@@ -586,7 +627,7 @@ function dedupPartidos(arr){
   return out;
 }
 async function futbol(){
-  const [liga,ucl,esp]=await Promise.all([espnEvents("esp.1"), espnEvents("uefa.champions").catch(()=>[]), selEspana().catch(()=>[])]);
+  const [liga,ucl,esp]=await Promise.all([eventosClub().catch(()=>[]), espnEvents("uefa.champions").catch(()=>[]), selEspana().catch(()=>[])]);
   const uclPart = [pickMatch(ucl,"Real Madrid","real madrid"), pickMatch(ucl,"Barcelona","barcel")];
   const faltan = uclPart.filter(p=>p.estado==="sin_partido").length;
   if(faltan){
