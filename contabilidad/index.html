@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Cuentas Flamestrike</title>
-<meta name="claude:search" content="Libro de cuentas de una sociedad limitada: registro de gastos e ingresos con IVA, conversión de dólares a euros, suscripciones recurrentes y su próxima renovación. Muestra resultado, gasto mensual, gráficas por mes, categoría y proveedor, y una tabla editable con filtros y exportación CSV. Estilo de página de economía de periódico, fondo rosado, tipografía Libre Franklin.">
+<meta name="claude:search" content="Libro de cuentas de una sociedad limitada: registro de gastos e ingresos con IVA, conversión de dólares a euros, suscripciones recurrentes cuyos cargos se crean solos en cada renovación, con opción de darlas de baja. Muestra resultado, gasto mensual, gráficas por mes, categoría y proveedor, y una tabla editable con filtros y exportación CSV. Estilo de página de economía de periódico, fondo rosado, tipografía Libre Franklin.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;500;600;800&display=swap" rel="stylesheet">
 <style>
@@ -52,6 +52,7 @@ p{margin:0}
 .sub{border-top:3px solid var(--claret);padding-top:10px}
 .sub strong{font-size:22px;font-weight:800;display:block}
 .sub p{font-size:14px;color:var(--mute)}
+.sub button{margin-top:8px;min-height:36px;font-size:14px;border-color:var(--line)}
 .sub .soon{color:var(--claret);font-weight:600}
 .proj{margin-top:20px;font-size:15px}
 .tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:14px}
@@ -122,7 +123,7 @@ footer{font-size:13px;color:var(--mute)}
  <div class="wrap">
   <h2 id="subh">Suscripciones activas</h2>
   <div class="subs" id="subs"></div>
-  <p class="proj" id="proj"></p>
+  <p class="proj" id="proj"></p><p class="note" id="off"></p>
  </div>
 </section>
 
@@ -193,7 +194,9 @@ const nice=s=>{const d=pd(s);return `${d.getDate()} ${MES[d.getMonth()]} ${d.get
 const today=fd(new Date());
 const r2=n=>Math.round(n*100)/100;
 
-let db=null,local=false,items=[],year='';
+let db=null,local=false,items=[],year='',bajas={},okM=false,okB=false;
+const skey=m=>(m.provider||m.concept)+'|'+m.recurrence;
+const slug=k=>k.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
 const LK='flamestrike-cuentas-local';
 
 const tot=m=>r2((m.base+m.vat)*m.rate);
@@ -248,17 +251,36 @@ function bars(all){
  barList('bycur',group(all,m=>m.currency).map(([k,v])=>{const o=all.filter(m=>m.currency===k).reduce((s,m)=>s+m.base+m.vat,0);return [k,v,k!=='EUR'?money(o,k):'']}),'var(--teal)');
 }
 
-function addP(d,rec){const x=pd(d);return rec==='anual'?new Date(x.getFullYear()+1,x.getMonth(),x.getDate()):new Date(x.getFullYear(),x.getMonth()+1,x.getDate())}
-function subsList(){
+function addP(d,rec,day){const x=pd(d),y=x.getFullYear(),mo=x.getMonth()+(rec==='anual'?12:1),last=new Date(y,mo+1,0).getDate();return new Date(y,mo,Math.min(day||x.getDate(),last))}
+function series(){
  const o={};
- items.filter(m=>m.type==='gasto'&&(m.recurrence==='mensual'||m.recurrence==='anual')).forEach(m=>{const k=(m.provider||m.concept)+'|'+m.recurrence;if(!o[k]||o[k].date<m.date)o[k]=m});
- return Object.values(o).map(m=>{const t=tot(m);return {m,next:fd(addP(m.date,m.recurrence)),month:m.recurrence==='anual'?t/12:t,t}}).sort((a,b)=>a.next.localeCompare(b.next));
+ items.filter(m=>m.type==='gasto'&&(m.recurrence==='mensual'||m.recurrence==='anual')).forEach(m=>{const k=skey(m);const e=o[k]||(o[k]={key:k,m,first:m.date});if(e.m.date<m.date)e.m=m;if(m.date<e.first)e.first=m.date});
+ return Object.values(o).map(x=>{const t=tot(x.m),day=pd(x.first).getDate(),b=bajas[x.key];return {...x,day,t,next:fd(addP(x.m.date,x.m.recurrence,day)),month:x.m.recurrence==='anual'?t/12:t,baja:b&&b.date>=x.m.date?b.date:''}}).sort((a,b)=>a.next.localeCompare(b.next));
+}
+function subsList(){return series().filter(x=>!x.baja)}
+let gen=false;
+async function autoGen(){
+ if(gen||!(local||(okM&&okB)))return;gen=true;
+ try{
+  const now=fd(new Date()),out=[];
+  for(const x of subsList()){let n=x.next,i=0;while(n<=now&&i++<36){const id='auto-'+slug(x.key)+'-'+n;if(!items.some(m=>m.id===id))out.push(norm({...x.m,id,date:n,invoice:'',notes:'Cargo generado automáticamente',auto:true,created:new Date().toISOString()}));n=fd(addP(n,x.m.recurrence,x.day))}}
+  for(const m of out)await saveItem(m);
+  if(out.length)$('status').textContent=`${out.length} cargo${out.length>1?'s':''} de suscripción añadido${out.length>1?'s':''} automáticamente`;
+ }catch(e){$('status').textContent='No se pudieron crear los cargos automáticos: '+(e?.message||e)}
+ gen=false;
+}
+async function setBaja(key){
+ const b={key,date:fd(new Date())};
+ if(db)await db.doc('bajas/'+slug(key)).set(b);
+ else{bajas[key]=b;try{localStorage.setItem(LK+'-bajas',JSON.stringify(bajas))}catch(e){}render()}
 }
 function subsRender(s){
  const soon=fd(new Date(Date.now()+864e6));
- $('subs').innerHTML=s.length?s.map(x=>`<div class="sub"><h3>${esc(x.m.provider||x.m.concept)}</h3><strong>${eur(x.t)}<small class="kick"> / ${x.m.recurrence==='anual'?'año':'mes'}</small></strong><p>${esc(x.m.concept)}${x.m.currency!=='EUR'?` · ${money(x.m.base+x.m.vat,x.m.currency)}`:''}</p><p class="${x.next<=soon?'soon':''}">Próxima renovación: ${nice(x.next)}</p></div>`).join(''):'<p class="empty">Sin suscripciones registradas.</p>';
+ $('subs').innerHTML=s.length?s.map(x=>`<div class="sub"><h3>${esc(x.m.provider||x.m.concept)}</h3><strong>${eur(x.t)}<small class="kick"> / ${x.m.recurrence==='anual'?'año':'mes'}</small></strong><p>${esc(x.m.concept)}${x.m.currency!=='EUR'?` · ${money(x.m.base+x.m.vat,x.m.currency)}`:''}</p><p class="${x.next<=soon?'soon':''}">Próximo cargo automático: ${nice(x.next)}</p><p><button type="button" class="bj" data-k="${esc(x.key)}">Dar de baja</button></p></div>`).join(''):'<p class="empty">Sin suscripciones registradas.</p>';
  const y=s.reduce((a,x)=>a+x.month*12,0);
- $('proj').innerHTML=s.length?`Previsión de los próximos 12 meses con lo contratado hoy: <b>${eur(y)}</b> en suscripciones.`:'';
+ $('proj').innerHTML=s.length?`Previsión de los próximos 12 meses con lo contratado hoy: <b>${eur(y)}</b> en suscripciones. Los cargos se añaden solos al llegar cada fecha de renovación.`:'';
+ const off=series().filter(x=>x.baja);
+ $('off').innerHTML=off.length?`Dadas de baja: ${off.map(x=>`${esc(x.m.provider||x.m.concept)} (${nice(x.baja)})`).join(', ')}. Para reactivar una, registrad un nuevo cargo suyo.`:'';
 }
 
 function filters(){
@@ -279,7 +301,7 @@ function table(){
  const v=visible();
  $('rows').innerHTML=v.length?v.map(m=>{const s=m.type==='gasto'?'−':'+';return `<tr>
   <td>${nice(m.date)}</td>
-  <td><b>${esc(m.concept)}</b><small>${esc(m.provider||'')}${m.invoice?' · Fra. '+esc(m.invoice):''}${m.recurrence!=='unico'?' · '+esc(m.recurrence):''}</small></td>
+  <td><b>${esc(m.concept)}</b><small>${esc(m.provider||'')}${m.invoice?' · Fra. '+esc(m.invoice):''}${m.recurrence!=='unico'?' · '+esc(m.recurrence):''}${m.auto?' · automático':''}</small></td>
   <td><span class="tag">${esc(m.category)}</span></td>
   <td class="n">${money(m.base+m.vat,m.currency)}${m.currency!=='EUR'?`<small>× ${esc(m.rate)}</small>`:''}</td>
   <td class="n">${eur(baseE(m))}</td><td class="n">${eur(vatE(m))}</td>
@@ -301,7 +323,7 @@ async function delItem(id){
  else{items=items.filter(x=>x.id!==id);persistLocal();render()}
 }
 function persistLocal(){try{localStorage.setItem(LK,JSON.stringify(items))}catch(e){}}
-function norm(d){return {id:d.id,type:d.type||'gasto',date:d.date||today,concept:d.concept||'',provider:d.provider||'',category:d.category||'',invoice:d.invoice||'',currency:d.currency||'EUR',rate:+d.rate||1,base:+d.base||0,vat:+d.vat||0,recurrence:d.recurrence||'unico',notes:d.notes||'',created:d.created||''}}
+function norm(d){return {id:d.id,type:d.type||'gasto',date:d.date||today,concept:d.concept||'',provider:d.provider||'',category:d.category||'',invoice:d.invoice||'',currency:d.currency||'EUR',rate:+d.rate||1,base:+d.base||0,vat:+d.vat||0,recurrence:d.recurrence||'unico',notes:d.notes||'',auto:!!d.auto,created:d.created||''}}
 
 // dialog
 let editing=null;
@@ -342,6 +364,11 @@ $('rows').addEventListener('click',async e=>{
  if(dl){if(dl.dataset.sure){try{await delItem(dl.dataset.d)}catch(err){dl.textContent='Error'}}else{dl.dataset.sure=1;dl.textContent='¿Seguro?';setTimeout(()=>{if(dl.isConnected){delete dl.dataset.sure;dl.textContent='Borrar'}},3000)}}
 });
 ['q','fType','fCat'].forEach(i=>$(i).addEventListener('input',table));
+$('subs').addEventListener('click',async e=>{
+ const b=e.target.closest('.bj');if(!b)return;
+ if(!b.dataset.sure){b.dataset.sure=1;b.textContent='¿Confirmar baja?';setTimeout(()=>{if(b.isConnected){delete b.dataset.sure;b.textContent='Dar de baja'}},3000);return}
+ try{await setBaja(b.dataset.k)}catch(err){b.textContent='Error'}
+});
 document.addEventListener('change',e=>{if(e.target.id==='yr'){year=e.target.value;render()}});
 
 // csv
@@ -368,9 +395,11 @@ render();
  const t=setTimeout(()=>{if(!db)goLocal('Sin conexión a la base de datos: guardando solo en este navegador.')},10000);
  try{db=c?.use?await c.use('db'):null}catch(e){db=null}
  if(!db){clearTimeout(t);goLocal('Modo local: los datos se guardan solo en este navegador.');return}
- db.collection('movs').onSnapshot(s=>{clearTimeout(t);items=s.docs.map(d=>norm({...d.data(),id:d.data().id||d.id}));$('status').textContent=`Guardado en la nube · ${items.length} movimientos`;render()},err=>{clearTimeout(t);$('status').textContent='Error al leer: '+(err?.message||err)});
+ db.collection('bajas').onSnapshot(s=>{bajas={};s.docs.forEach(d=>{const v=d.data();if(v?.key)bajas[v.key]={key:String(v.key),date:String(v.date||'')}});if(!s.metadata?.fromCache)okB=true;render();autoGen()},()=>{});
+ db.collection('movs').onSnapshot(s=>{clearTimeout(t);items=s.docs.map(d=>norm({...d.data(),id:d.data().id||d.id}));$('status').textContent=`Guardado en la nube · ${items.length} movimientos`;if(!s.metadata?.fromCache)okM=true;render();autoGen()},err=>{clearTimeout(t);$('status').textContent='Error al leer: '+(err?.message||err)});
 })();
-function goLocal(msg){if(local)return;local=true;db=null;try{items=(JSON.parse(localStorage.getItem(LK)||'[]')).map(norm)}catch(e){items=[]}$('status').textContent=msg;render()}
+function goLocal(msg){if(local)return;local=true;db=null;try{items=(JSON.parse(localStorage.getItem(LK)||'[]')).map(norm);bajas=JSON.parse(localStorage.getItem(LK+'-bajas')||'{}')}catch(e){items=[]}$('status').textContent=msg;render();autoGen()}
+setInterval(autoGen,36e5);
 }
 </script>
 </body>
