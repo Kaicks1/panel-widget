@@ -40,7 +40,7 @@ function fondoWidget() {
 
 async function getJSON(path) {
   const req = new Request(BASE_URL + path);
-  req.timeoutInterval = 10;
+  req.timeoutInterval = 5;
   const datos = await req.loadJSON();
   if (datos && datos.error) throw new Error(datos.error); // el Worker devuelve {error:...} en vez de tirar la petición
   return datos;
@@ -104,7 +104,7 @@ async function getJSONSeguro(path) {
       return anterior;
     }
   })();
-  return conLimite(intento, 10000, anterior);
+  return conLimite(intento, 3500, anterior);
 }
 
 function eur(v, d = 0) {
@@ -214,13 +214,13 @@ async function cargarEscudos(partidos) {
     const intento = (async () => {
       try {
         const req = new Request(url);
-        req.timeoutInterval = 7;
+        req.timeoutInterval = 3;
         const img = await req.loadImage();
         try { fm.writeImage(rutaImagenCache(url), img); } catch (e) { /* si no se puede guardar, se sigue sin caché */ }
         return img;
       } catch (e) { return anterior; /* sin red, nos quedamos con el escudo ya guardado */ }
     })();
-    const img = await conLimite(intento, 7000, anterior);
+    const img = await conLimite(intento, 2500, anterior);
     if (img) mapa.set(url, img);
   }));
   return mapa;
@@ -239,11 +239,11 @@ async function cargarImagenSegura(url) {
   const intento = (async () => {
     try {
       const req = new Request(url);
-      req.timeoutInterval = 8;
+      req.timeoutInterval = 3;
       return await req.loadImage();
     } catch (e) { return null; }
   })();
-  return conLimite(intento, 8000, null);
+  return conLimite(intento, 3000, null);
 }
 
 // Orden siempre cronológico, del más antiguo (arriba) al más reciente/futuro
@@ -849,16 +849,16 @@ async function errorWidget(e) {
 
 const esBloqueo = typeof config.widgetFamily === "string" && config.widgetFamily.startsWith("accessory");
 
-// Red de seguridad final: cada llamada de red ya tiene su propio tope (ver
-// conLimite), pero por si algo se escapara igualmente nos quedamos colgados,
-// esto pone un límite duro al conjunto. Así nunca debería llegar a saltar el
-// "Received timeout when running script." de Scriptable: antes de esos ~26s
-// renunciamos nosotros mismos y mostramos el error (que a su vez usa lo
-// último en caché siempre que puede).
+// Red de seguridad final: cada llamada de red ya tiene su propio tope, corto
+// a propósito (ver conLimite): en vez de esperar mucho a que llegue algo
+// fresco, se prefiere caer rápido al último dato en caché y construir el
+// diseño enriquecido igualmente con eso. Así el conjunto nunca debería
+// tardar más que unos pocos segundos, pero por si algo se escapara
+// igualmente nos quedamos colgados, este límite de 12s es el último recurso.
 let widget;
 try {
   const construir = esBloqueo ? construirWidgetBloqueo() : construirWidget();
-  widget = await conLimite(construir, 26000, "AGOTADO");
+  widget = await conLimite(construir, 12000, "AGOTADO");
   if (widget === "AGOTADO") throw new Error("Tardó demasiado en responder");
 } catch (e) {
   widget = esBloqueo ? await errorWidgetBloqueo(e) : await errorWidget(e);
