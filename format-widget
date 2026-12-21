@@ -584,7 +584,11 @@ async function construirWidget() {
   const fotoLista = fotoConDegradado(fotoMundo, ANCHO_FOTO, ALTO);
   if (fotoLista) colFoto.backgroundImage = fotoLista;
 
-  colFoto.addSpacer(); // empuja cabecera + titular al fondo, como una portada
+  // Con foto de verdad, el bloque de texto se ancla abajo (estilo portada de
+  // revista, sobre el degradado). Sin foto todavía (primera vez, o mientras
+  // se guarda en caché), anclarlo abajo deja media columna vacía encima sin
+  // ningún sentido: en ese caso se centra en vertical en su lugar.
+  colFoto.addSpacer();
 
   const mastF = colFoto.addText("EL MUNDO");
   mastF.font = Font.heavySystemFont(10.5);
@@ -601,6 +605,8 @@ async function construirWidget() {
   // Encoger poco: si un titular largo no cabe, mejor que se corte con "…"
   // a que vuelva a quedar en letra diminuta.
   headF.minimumScaleFactor = 0.85;
+
+  if (!fotoLista) colFoto.addSpacer();
 
   fila.addSpacer(GAP);
 
@@ -627,6 +633,11 @@ async function construirWidget() {
   // anchas ("MÁL", "RMA") y minimumScaleFactor por si acaso: entre alinear
   // perfecto y que se corte, que nunca se corte.
   const ANCHO_EQUIPO = 27;
+  // Ancho fijo también para el resultado/día de cada partido: si se deja
+  // automático, una etiqueta larga ("Hace 2 días") hace más ancho ese bloque
+  // en su fila que uno con una corta ("Ayer"), y el resultado deja de quedar
+  // alineado verticalmente de una fila a otra.
+  const ANCHO_META = 56;
 
   if (partidos.length) {
     partidos.forEach((p, i) => {
@@ -670,6 +681,7 @@ async function construirWidget() {
       // hay alto de sobra para esto sin que la tarjeta se quede corta.
       const cajaMeta = filaP.addStack();
       cajaMeta.layoutVertically();
+      cajaMeta.size = new Size(ANCHO_META, 0);
       cajaMeta.spacing = 1;
       let sub, colorSub = new Color("#E8C35A");
       if (p.estado === "final") sub = `${p.gl}-${p.gv}`;
