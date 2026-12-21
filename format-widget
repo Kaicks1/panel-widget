@@ -245,36 +245,18 @@ function agregarEscudo(contenedor, imagen, tam = 12) {
   icono.cornerRadius = 2;
 }
 
-// Descarga la foto de apertura de una portada (si la hay); si falla o no
-// existe, la tarjeta simplemente se dibuja sin foto, sin romper nada.
-async function cargarImagenSegura(url) {
-  if (!url) return null;
-  const anterior = leerImagenCache(url);
-  const intento = (async () => {
-    try {
-      const req = new Request(url);
-      req.timeoutInterval = 3;
-      const img = await req.loadImage();
-      try { fm.writeImage(rutaImagenCache(url), img); } catch (e) { /* si no se puede guardar, se sigue sin caché */ }
-      return img;
-    } catch (e) { return anterior; }
-  })();
-  return conLimite(intento, 3000, anterior);
-}
-
 // Dispara en paralelo, sin condicionar nada de lo ya construido, el refresco
-// de los datos y las imágenes en caché. El plan de red en el móvil puede
+// de los datos y los escudos en caché. El plan de red en el móvil puede
 // tardar 10-15s SOLO en despertar la conexión si llevaba un rato sin usarse
 // (DNS + TLS en frío), algo que ningún tope de milisegundos razonable puede
 // evitar; por eso el widget nunca espera a esto para decidir qué mostrar,
 // solo le deja un margen acotado por si la conexión ya estaba caliente y da
 // tiempo a guardar algo nuevo de cara al siguiente refresco.
-function refrescarCacheEnSegundoPlano(partidos, fotoUrl) {
+function refrescarCacheEnSegundoPlano(partidos) {
   return Promise.all([
     getJSONSeguro("/api/tiempo"), getJSONSeguro("/api/futbol"), getJSONSeguro("/api/mundo"),
     getJSONSeguro("/api/f1"), getJSONSeguro("/api/motogp"),
     cargarEscudos(partidos),
-    cargarImagenSegura(fotoUrl),
   ]);
 }
 
@@ -475,42 +457,20 @@ function fondoFotoHero() {
   return g;
 }
 
-// Compone la foto de portada + un degradado oscuro hacia abajo, como una
-// portada de revista, para que el titular en blanco se lea bien encima pase
-// lo que pase en la imagen de debajo. Scriptable no tiene forma de pintar un
-// "linear-gradient" directamente sobre una imagen de fondo, así que se genera
-// a mano con DrawContext: se dibuja la foto (recortada para cubrir todo el
-// rectángulo, como background-size:cover) y luego se apilan franjas negras
-// cada vez más opacas según se baja, imitando el degradado.
-function fotoConDegradado(img, ancho, alto) {
-  if (!img) return null;
-  const ctx = new DrawContext();
-  ctx.size = new Size(ancho, alto);
-  ctx.respectScreenScale = true;
-  ctx.opaque = true;
-  const escala = Math.max(ancho / img.size.width, alto / img.size.height);
-  const w2 = img.size.width * escala, h2 = img.size.height * escala;
-  ctx.drawImageInRect(img, new Rect((ancho - w2) / 2, (alto - h2) / 2, w2, h2));
-  const franjas = 18;
-  for (let i = 0; i < franjas; i++) {
-    const t = i / (franjas - 1); // 0 arriba → 1 abajo
-    const alfa = 0.1 + 0.68 * Math.pow(t, 1.6);
-    ctx.setFillColor(new Color("#000000", alfa));
-    ctx.fillRect(new Rect(0, (alto / franjas) * i, ancho, alto / franjas + 1));
-  }
-  return ctx.getImage();
-}
-
 // Misma fila de F1/MotoGP que filaMotor(), pero con el texto en blanco: esta
 // versión vive sobre el cristal translúcido oscuro del diseño "foto a toda
-// pantalla", no sobre la tarjeta clara de antes.
-function filaMotorClaro(contenedor, texto, color, info) {
+// pantalla", no sobre la tarjeta clara de antes. Alto fijo (altoFijo, ancho
+// automático): así cada fila de motor ocupa siempre el mismo hueco, el mismo
+// criterio que las filas de partido, para que filasQueCaben() pueda calcular
+// con un número exacto en vez de una estimación.
+function filaMotorClaro(contenedor, texto, color, info, altoFijo) {
   if (!motorVisible(info)) return;
   const dias = diasHasta(info.fecha);
   const fila = contenedor.addStack();
   fila.layoutHorizontally();
   fila.centerAlignContent();
   fila.spacing = 6;
+  fila.size = new Size(0, altoFijo);
   insigniaMotor(fila, texto, color);
   const partes = [info.pais, etiquetaRelativa(dias)];
   if (info.conHora) partes.push(fmtHora(info.fecha));
@@ -524,10 +484,51 @@ function filaMotorClaro(contenedor, texto, color, info) {
 // ===================================================================
 // ==========  "Foto a toda pantalla", a sangre y sin márgenes  ======
 // ===================================================================
-// Foto de portada a sangre en vez de recortada dentro de una tarjeta, con
-// degradado y el titular encima en blanco; a la derecha, un panel de cristal
-// translúcido con los partidos (con los dos escudos siempre, no solo uno) y
-// el tiempo en una píldora flotante abajo.
+// Sin foto (el titular siempre centrado sobre el fondo oscuro, nunca una
+// imagen); a la derecha, un panel de cristal translúcido con los partidos
+// (con los dos escudos siempre, no solo uno) y el tiempo en una píldora
+// flotante abajo.
+
+// Cuanto más largo el titular, más pequeña la letra: así el texto nunca se
+// corta con "…" (antes se truncaba con un tamaño fijo). Son escalones, no una
+// fórmula continua, para que el tamaño no cambie por una sola letra de más o
+// de menos cada vez que llega una noticia nueva.
+function tamanoTitular(texto) {
+  const n = (texto || "").length;
+  if (n <= 45) return 16;
+  if (n <= 70) return 14;
+  if (n <= 95) return 12.5;
+  if (n <= 125) return 11;
+  return 9.5;
+}
+
+// Medidas en pt del panel de cristal, usadas únicamente para calcular cuántos
+// partidos caben sin adivinar un número fijo. Cada fila de partido y cada
+// fila de F1/MotoGP tiene un ALTO FIJO (ver filaP.size / filaMotorClaro) que
+// no depende de si su contenido ocupa una o dos líneas, así el cálculo de
+// abajo es exacto y no una estimación: estas constantes son un calco de las
+// de widget-preview.html (el entorno de pre), y deben cambiarse en los dos
+// sitios a la vez.
+const COLDER_PAD_TOP = 12, COLDER_PAD_BOTTOM = 10;
+const GLASS_PAD_TOP = 7, GLASS_PAD_BOTTOM = 6;
+const PILL_RESERVA = 26; // alto aproximado de la píldora del tiempo + su separación del cristal
+const ROW_H_PT = 28;         // alto fijo de cada fila de partido
+const GAP_FILA = 5;          // separación entre filas de partido
+const ROW_MOTOR_H = 15;      // alto fijo de cada fila de F1/MotoGP
+const GAP_MOTOR_BLOQUE = 8;  // separador antes del bloque de motor
+const GAP_MOTOR_FILA = 3;    // entre la fila de F1 y la de MotoGP
+
+function filasQueCaben(alto, numFilasMotor) {
+  const colDerBudget = alto - COLDER_PAD_TOP - COLDER_PAD_BOTTOM;
+  const glassBudget = colDerBudget - PILL_RESERVA - GLASS_PAD_TOP - GLASS_PAD_BOTTOM;
+  const usadoMotor = numFilasMotor > 0
+    ? GAP_MOTOR_BLOQUE + numFilasMotor * ROW_MOTOR_H + Math.max(0, numFilasMotor - 1) * GAP_MOTOR_FILA
+    : 0;
+  const paraPartidos = glassBudget - usadoMotor;
+  const filas = Math.floor((paraPartidos + GAP_FILA) / (ROW_H_PT + GAP_FILA));
+  return Math.max(1, Math.min(4, filas));
+}
+
 async function construirWidget() {
   // Se construye siempre con lo último guardado en disco, al instante y sin
   // esperar nada a la red (ver refrescarCacheEnSegundoPlano): así el diseño
@@ -541,20 +542,11 @@ async function construirWidget() {
 
   const f1Info = proximaF1Info(f1);
   const motogpInfo = proximaMotoGPInfo(motogp);
-  const hayMotor = motorVisible(f1Info) || motorVisible(motogpInfo);
-  // Con el resultado y el día en dos líneas (más legible) ya solo caben 3
-  // partidos sin que la tarjeta de cristal se quede corta, haya o no motor.
-  const partidos = partidosProximos(futbol || {}, 3);
-  const escudos = cargarEscudosDesdeCache(partidos);
-  const fotoUrl = mundo && mundo.apertura && mundo.apertura.img;
-  const fotoMundo = fotoUrl ? leerImagenCache(fotoUrl) : null;
-
-  // Margen corto para refrescar la caché de cara al próximo refresco; no
-  // cambia nada de lo que ya se ha calculado arriba.
-  await conLimite(refrescarCacheEnSegundoPlano(partidos, fotoUrl), 6000, null);
+  const numFilasMotor = (motorVisible(f1Info) ? 1 : 0) + (motorVisible(motogpInfo) ? 1 : 0);
+  const hayMotor = numFilasMotor > 0;
 
   // Ancho total y alto calculados para que, sin ningún margen exterior
-  // (foto a sangre), ocupen aproximadamente el mismo hueco que el diseño de
+  // (a sangre), ocupen aproximadamente el mismo hueco que el diseño de
   // tarjetas: antes era 104+3+227 de ancho con 12+10 de margen vertical + la
   // fila de abajo; ahora ese margen se reparte como relleno interior de cada
   // columna, no como margen del widget entero.
@@ -567,6 +559,15 @@ async function construirWidget() {
   // arriba. Este es el valor correcto, no una estimación.
   const ALTO = 158;
 
+  // Cuántos partidos entran según el hueco real que queda (sin F1/MotoGP
+  // caben más que con ellos), no un número fijo adivinado.
+  const partidos = partidosProximos(futbol || {}, filasQueCaben(ALTO, numFilasMotor));
+  const escudos = cargarEscudosDesdeCache(partidos);
+
+  // Margen corto para refrescar la caché de cara al próximo refresco; no
+  // cambia nada de lo que ya se ha calculado arriba.
+  await conLimite(refrescarCacheEnSegundoPlano(partidos), 6000, null);
+
   const w = new ListWidget();
   w.backgroundGradient = fondoFotoHero();
   w.setPadding(0, 0, 0, 0);
@@ -576,18 +577,12 @@ async function construirWidget() {
   const fila = w.addStack();
   fila.layoutHorizontally();
 
-  // --- Izquierda: foto de portada a sangre, con degradado y titular encima ---
+  // --- Izquierda: titular de El Mundo, siempre centrado sobre el fondo oscuro ---
   const colFoto = fila.addStack();
   colFoto.size = new Size(ANCHO_FOTO, ALTO);
   colFoto.layoutVertically();
   colFoto.setPadding(12, 12, 10, 12);
-  const fotoLista = fotoConDegradado(fotoMundo, ANCHO_FOTO, ALTO);
-  if (fotoLista) colFoto.backgroundImage = fotoLista;
 
-  // Con foto de verdad, el bloque de texto se ancla abajo (estilo portada de
-  // revista, sobre el degradado). Sin foto todavía (primera vez, o mientras
-  // se guarda en caché), anclarlo abajo deja media columna vacía encima sin
-  // ningún sentido: en ese caso se centra en vertical en su lugar.
   colFoto.addSpacer();
 
   const mastF = colFoto.addText("EL MUNDO");
@@ -598,15 +593,17 @@ async function construirWidget() {
   colFoto.addSpacer(4);
 
   const apertura = mundo && mundo.apertura;
-  const headF = colFoto.addText(apertura && apertura.titulo ? apertura.titulo : "Sin titular disponible");
-  headF.font = Font.boldSystemFont(14);
+  const textoTitular = apertura && apertura.titulo ? apertura.titulo : "Sin titular disponible";
+  const headF = colFoto.addText(textoTitular);
+  headF.font = Font.boldSystemFont(tamanoTitular(textoTitular));
   headF.textColor = Color.white();
-  headF.lineLimit = 4;
-  // Encoger poco: si un titular largo no cabe, mejor que se corte con "…"
-  // a que vuelva a quedar en letra diminuta.
-  headF.minimumScaleFactor = 0.85;
+  // El tamaño ya se ha elegido para que el texto quepa entero; lineLimit alto
+  // y minimumScaleFactor son solo una red de seguridad para el caso extremo
+  // de un titular anormalmente largo, no el mecanismo principal.
+  headF.lineLimit = 8;
+  headF.minimumScaleFactor = 0.8;
 
-  if (!fotoLista) colFoto.addSpacer();
+  colFoto.addSpacer();
 
   fila.addSpacer(GAP);
 
@@ -623,7 +620,7 @@ async function construirWidget() {
   glass.cornerRadius = 16;
   glass.borderWidth = 1;
   glass.borderColor = new Color("#FFFFFF", 0.18);
-  glass.setPadding(8, PAD_GLASS, 7, PAD_GLASS);
+  glass.setPadding(GLASS_PAD_TOP, PAD_GLASS, GLASS_PAD_BOTTOM, PAD_GLASS);
   glass.spacing = 0; // el espaciado se controla a mano con addSpacer
 
   const anchoInterior = ANCHO_DER - 12 - PAD_GLASS * 2;
@@ -641,12 +638,15 @@ async function construirWidget() {
 
   if (partidos.length) {
     partidos.forEach((p, i) => {
-      if (i > 0) glass.addSpacer(hayMotor ? 3 : 5);
+      if (i > 0) glass.addSpacer(GAP_FILA);
       const filaP = glass.addStack();
       filaP.layoutHorizontally();
       filaP.centerAlignContent();
       filaP.spacing = 3;
-      filaP.size = new Size(anchoInterior, 0); // con ancho fijo, el spacer de abajo sí tiene sitio donde empujar
+      // Alto fijo (ROW_H_PT): no depende de si el contenido de la fila ocupa
+      // una o dos líneas, así todas las filas miden siempre lo mismo en vez
+      // de bailar según el partido (p.ej. uno en juego frente a uno acabado).
+      filaP.size = new Size(anchoInterior, ROW_H_PT);
 
       // A diferencia del diseño anterior de tarjetas, aquí se enseñan SIEMPRE
       // los dos escudos (local y visitante) cuando se consiguen cargar, no
@@ -677,30 +677,30 @@ async function construirWidget() {
 
       // Resultado y día en dos líneas separadas (no todo pegado en una), en
       // dos tamaños y colores distintos: el resultado grande y destacado, el
-      // día más pequeño y apagado debajo. Con solo 3 partidos en vez de 4 sí
-      // hay alto de sobra para esto sin que la tarjeta se quede corta.
+      // día más pequeño y apagado debajo. Siempre dos líneas, haya o no día
+      // que mostrar (un partido en juego pone "En juego" en la segunda línea
+      // en vez de dejarla vacía): así, combinado con el alto fijo de la fila,
+      // ninguna fila queda más corta que las demás.
       const cajaMeta = filaP.addStack();
       cajaMeta.layoutVertically();
       cajaMeta.size = new Size(ANCHO_META, 0);
       cajaMeta.spacing = 1;
-      let sub, colorSub = new Color("#E8C35A");
-      if (p.estado === "final") sub = `${p.gl}-${p.gv}`;
-      else if (p.estado === "en_juego") { sub = `${p.gl ?? 0}-${p.gv ?? 0}·`; colorSub = DOWN; }
-      else sub = fmtHora(p.fecha);
+      let sub, linea2, colorSub = new Color("#E8C35A");
+      if (p.estado === "final") { sub = `${p.gl}-${p.gv}`; linea2 = etiquetaRelativa(diasHasta(p.fecha)); }
+      else if (p.estado === "en_juego") { sub = `${p.gl ?? 0}-${p.gv ?? 0}`; colorSub = DOWN; linea2 = "En juego"; }
+      else { sub = fmtHora(p.fecha); linea2 = etiquetaRelativa(diasHasta(p.fecha)); }
       const subT = cajaMeta.addText(sub);
       subT.font = Font.boldSystemFont(15);
       subT.textColor = colorSub;
       subT.lineLimit = 1;
       subT.minimumScaleFactor = 0.8;
       subT.rightAlignText();
-      if (p.estado !== "en_juego") {
-        const whenT = cajaMeta.addText(etiquetaRelativa(diasHasta(p.fecha)));
-        whenT.font = Font.semiboldSystemFont(10);
-        whenT.textColor = new Color("#FFFFFF", 0.55);
-        whenT.lineLimit = 1;
-        whenT.minimumScaleFactor = 0.75;
-        whenT.rightAlignText();
-      }
+      const whenT = cajaMeta.addText(linea2);
+      whenT.font = Font.semiboldSystemFont(10);
+      whenT.textColor = new Color("#FFFFFF", 0.55);
+      whenT.lineLimit = 1;
+      whenT.minimumScaleFactor = 0.75;
+      whenT.rightAlignText();
     });
   } else {
     const sinPartido = glass.addText(futbol ? "Sin partidos" : "Partidos no disponibles");
@@ -709,10 +709,10 @@ async function construirWidget() {
   }
 
   if (hayMotor) {
-    glass.addSpacer(5);
-    filaMotorClaro(glass, "F1", F1_COLOR, f1Info);
-    if (motorVisible(f1Info) && motorVisible(motogpInfo)) glass.addSpacer(3);
-    filaMotorClaro(glass, "GP", MOTOGP_COLOR, motogpInfo);
+    glass.addSpacer(GAP_MOTOR_BLOQUE);
+    filaMotorClaro(glass, "F1", F1_COLOR, f1Info, ROW_MOTOR_H);
+    if (motorVisible(f1Info) && motorVisible(motogpInfo)) glass.addSpacer(GAP_MOTOR_FILA);
+    filaMotorClaro(glass, "GP", MOTOGP_COLOR, motogpInfo, ROW_MOTOR_H);
   }
 
   colDer.addSpacer();
