@@ -430,6 +430,73 @@ function filaMotor(contenedor, texto, color, info) {
   txt.minimumScaleFactor = 0.75;
 }
 
+// Fondo oscuro cálido para el nuevo diseño "foto a toda pantalla": sirve de
+// red de seguridad detrás de la columna de la foto (si no hay foto, o si el
+// alto real del widget es algo mayor de lo calculado) y da color al resto
+// del widget.
+function fondoFotoHero() {
+  const g = new LinearGradient();
+  g.colors = [new Color("#4A3A2C"), new Color("#201A16"), new Color("#100D0B")];
+  g.locations = [0, 0.55, 1];
+  g.startPoint = new Point(0, 0);
+  g.endPoint = new Point(1, 1);
+  return g;
+}
+
+// Compone la foto de portada + un degradado oscuro hacia abajo, como una
+// portada de revista, para que el titular en blanco se lea bien encima pase
+// lo que pase en la imagen de debajo. Scriptable no tiene forma de pintar un
+// "linear-gradient" directamente sobre una imagen de fondo, así que se
+// genera a mano con DrawContext: se dibuja la foto (recortada para cubrir
+// todo el rectángulo, como background-size:cover) y luego se apilan franjas
+// negras cada vez más opacas según se baja, imitando el degradado.
+function fotoConDegradado(img, ancho, alto) {
+  if (!img) return null;
+  const ctx = new DrawContext();
+  ctx.size = new Size(ancho, alto);
+  ctx.respectScreenScale = true;
+  ctx.opaque = true;
+  const escala = Math.max(ancho / img.size.width, alto / img.size.height);
+  const w2 = img.size.width * escala, h2 = img.size.height * escala;
+  ctx.drawImageInRect(img, new Rect((ancho - w2) / 2, (alto - h2) / 2, w2, h2));
+  const franjas = 18;
+  for (let i = 0; i < franjas; i++) {
+    const t = i / (franjas - 1); // 0 arriba → 1 abajo
+    const alfa = 0.1 + 0.68 * Math.pow(t, 1.6);
+    ctx.setFillColor(new Color("#000000", alfa));
+    ctx.fillRect(new Rect(0, (alto / franjas) * i, ancho, alto / franjas + 1));
+  }
+  return ctx.getImage();
+}
+
+// Misma fila de F1/MotoGP que filaMotor(), pero con el texto en blanco: esta
+// versión vive sobre el cristal translúcido oscuro del nuevo diseño, no
+// sobre la tarjeta clara de antes.
+function filaMotorClaro(contenedor, texto, color, info) {
+  if (!motorVisible(info)) return;
+  const dias = diasHasta(info.fecha);
+  const fila = contenedor.addStack();
+  fila.layoutHorizontally();
+  fila.centerAlignContent();
+  fila.spacing = 6;
+  insigniaMotor(fila, texto, color);
+  const partes = [info.pais, etiquetaRelativa(dias)];
+  if (info.conHora) partes.push(fmtHora(info.fecha));
+  const txt = fila.addText(partes.filter(Boolean).join(" · "));
+  txt.font = Font.systemFont(10.5);
+  txt.textColor = Color.white();
+  txt.lineLimit = 1;
+  txt.minimumScaleFactor = 0.75;
+}
+
+// ===================================================================
+// ==========  V3 — "foto a toda pantalla", a todo lo ancho  =========
+// ===================================================================
+// Foto de portada a sangre en vez de recortada dentro de una tarjeta, con
+// degradado y el titular encima en blanco; a la derecha, un panel de
+// cristal translúcido con los partidos (con los dos escudos siempre, no
+// solo uno) y el tiempo en una píldora flotante abajo. Pensado para leerse
+// de un vistazo, como una portada de revista en miniatura.
 async function construirWidget() {
   const [tiempo, futbol, mundo, f1, motogp] = await Promise.all([
     getJSONSeguro("/api/tiempo"), getJSONSeguro("/api/futbol"),
@@ -447,171 +514,170 @@ async function construirWidget() {
     cargarImagenSegura(mundo && mundo.apertura && mundo.apertura.img),
   ]);
 
+  // Ancho total y alto calculados para que, sin ningún margen exterior
+  // (foto a sangre), ocupen aproximadamente el mismo hueco que antes: antes
+  // era 104+3+227 de ancho con 12+10 de margen vertical + la fila de abajo;
+  // ahora ese margen se reparte como relleno interior de cada columna, no
+  // como margen del widget entero.
+  const ANCHO_FOTO = 128;
+  const GAP = 4;
+  const ANCHO_DER = 202;
+  const ALTO = 168;
+
   const w = new ListWidget();
-  w.backgroundGradient = fondoWidget();
-  w.setPadding(12, 13, 10, 13);
+  w.backgroundGradient = fondoFotoHero();
+  w.setPadding(0, 0, 0, 0);
   w.refreshAfterDate = new Date(Date.now() + REFRESH_MIN * 60 * 1000);
   w.url = BASE_URL + "/"; // tocar el widget abre siempre el propio panel, no el artículo
-
-  // Mismo ancho total que cuando había dos portadas (68+2+68+2+194): el hueco
-  // de El País se reparte entre una portada de El Mundo más ancha (para poder
-  // subir la letra sin que se encoja) y una tarjeta de deportes más grande.
-  const GAP = 3;
-  const ANCHO_PORTADA = 104;
-  const ANCHO_DEP = 227;
 
   const fila = w.addStack();
   fila.layoutHorizontally();
 
-  // --- Izquierda: portada de El Mundo ---
-  tarjetaPortada(fila, MUNDO_COLOR, cabeceraMundo, "Georgia-Bold", 11, mundo && mundo.apertura, fotoMundo, ANCHO_PORTADA);
+  // --- Izquierda: foto de portada a sangre, con degradado y titular encima ---
+  const colFoto = fila.addStack();
+  colFoto.size = new Size(ANCHO_FOTO, ALTO);
+  colFoto.layoutVertically();
+  colFoto.setPadding(16, 14, 14, 14);
+  const fotoLista = fotoConDegradado(fotoMundo, ANCHO_FOTO, ALTO);
+  if (fotoLista) colFoto.backgroundImage = fotoLista;
+
+  colFoto.addSpacer(); // empuja cabecera + titular al fondo, como una portada
+
+  const mastF = colFoto.addText("EL MUNDO");
+  mastF.font = Font.heavySystemFont(10.5);
+  mastF.textColor = new Color("#E8C35A");
+  mastF.lineLimit = 1;
+
+  colFoto.addSpacer(4);
+
+  const apertura = mundo && mundo.apertura;
+  const headF = colFoto.addText(apertura && apertura.titulo ? apertura.titulo : "Sin titular disponible");
+  headF.font = Font.boldSystemFont(14);
+  headF.textColor = Color.white();
+  headF.lineLimit = 5;
+  // Encoger poco: si un titular largo no cabe, mejor que se corte con "…"
+  // a que vuelva a quedar en letra diminuta.
+  headF.minimumScaleFactor = 0.85;
 
   fila.addSpacer(GAP);
 
-  // --- Derecha: tarjeta con los partidos y, debajo, próxima F1 / MotoGP ---
-  const PAD_DEP = 8;
-  const colDep = tarjetaBase(fila, ANCHO_DEP);
-  colDep.setPadding(6, PAD_DEP, 6, PAD_DEP);
-  colDep.spacing = 0; // el espaciado se controla a mano con addSpacer, sin un valor por defecto que se sume
+  // --- Derecha: panel de cristal con los partidos y, abajo, el tiempo ---
+  const colDer = fila.addStack();
+  colDer.size = new Size(ANCHO_DER, ALTO);
+  colDer.layoutVertically();
+  colDer.setPadding(14, 0, 14, 14);
 
-  const anchoInterior = ANCHO_DEP - PAD_DEP * 2;
-  const ESCUDO = 16;
-  const FUENTE_EQUIPO = 12.5;
+  const PAD_GLASS = 11;
+  const glass = colDer.addStack();
+  glass.layoutVertically();
+  glass.backgroundColor = new Color("#FFFFFF", 0.13);
+  glass.cornerRadius = 16;
+  glass.borderWidth = 1;
+  glass.borderColor = new Color("#FFFFFF", 0.18);
+  glass.setPadding(9, PAD_GLASS, 9, PAD_GLASS);
+  glass.spacing = 0; // el espaciado se controla a mano con addSpacer
+
+  const anchoInterior = ANCHO_DER - 14 - PAD_GLASS * 2;
+  const ESCUDO = 15;
+  const FUENTE_EQUIPO = 12;
   // Columna de ancho fijo para cada sigla de equipo, con margen para siglas
   // anchas ("MÁL", "RMA") y minimumScaleFactor por si acaso: entre alinear
   // perfecto y que se corte, que nunca se corte.
-  const ANCHO_EQUIPO = 30;
+  const ANCHO_EQUIPO = 27;
 
   if (partidos.length) {
     partidos.forEach((p, i) => {
-      if (i > 0) colDep.addSpacer(hayMotor ? 4 : 6);
-      const filaP = colDep.addStack();
+      if (i > 0) glass.addSpacer(hayMotor ? 4 : 6);
+      const filaP = glass.addStack();
       filaP.layoutHorizontally();
       filaP.centerAlignContent();
-      filaP.spacing = 4;
+      filaP.spacing = 3;
       filaP.size = new Size(anchoInterior, 0); // con ancho fijo, el spacer de abajo sí tiene sitio donde empujar
 
+      // A diferencia del diseño anterior, aquí se enseñan SIEMPRE los dos
+      // escudos (local y visitante) cuando se consiguen cargar, no solo uno.
       agregarEscudo(filaP, escudos.get(escudoLocal(p)), ESCUDO);
       const colEq1 = filaP.addStack();
       colEq1.size = new Size(ANCHO_EQUIPO, 0);
       const eq1 = colEq1.addText(abrev(p.local));
       eq1.font = Font.boldSystemFont(FUENTE_EQUIPO);
-      eq1.textColor = DARK;
+      eq1.textColor = Color.white();
       eq1.lineLimit = 1;
       eq1.minimumScaleFactor = 0.7;
       eq1.rightAlignText();
-      const guion = filaP.addText("-");
+      const guion = filaP.addText("–");
       guion.font = Font.boldSystemFont(FUENTE_EQUIPO);
-      guion.textColor = MUTED;
+      guion.textColor = new Color("#FFFFFF", 0.4);
       const colEq2 = filaP.addStack();
       colEq2.size = new Size(ANCHO_EQUIPO, 0);
       const eq2 = colEq2.addText(abrev(p.visitante));
       eq2.font = Font.boldSystemFont(FUENTE_EQUIPO);
-      eq2.textColor = DARK;
+      eq2.textColor = Color.white();
       eq2.lineLimit = 1;
       eq2.minimumScaleFactor = 0.7;
       eq2.leftAlignText();
       agregarEscudo(filaP, escudos.get(escudoVisit(p)), ESCUDO);
 
-      filaP.addSpacer(); // empuja el resultado/hora al borde derecho, alineado
+      filaP.addSpacer(); // empuja el resultado/hora al borde derecho
 
-      let sub;
-      if (p.estado === "final") sub = `${etiquetaRelativa(diasHasta(p.fecha))} ${p.gl}-${p.gv}`;
-      else if (p.estado === "en_juego") sub = `${p.gl ?? 0}-${p.gv ?? 0}·`;
-      else sub = `${etiquetaRelativa(diasHasta(p.fecha))} ${fmtHora(p.fecha)}`;
-      const subT = filaP.addText(sub);
-      subT.font = Font.semiboldSystemFont(11);
-      subT.textColor = p.estado === "en_juego" ? DOWN : MUTED;
+      const cajaMeta = filaP.addStack();
+      cajaMeta.layoutVertically();
+      let sub, colorSub = new Color("#E8C35A");
+      if (p.estado === "final") sub = `${p.gl}-${p.gv}`;
+      else if (p.estado === "en_juego") { sub = `${p.gl ?? 0}-${p.gv ?? 0}·`; colorSub = DOWN; }
+      else sub = fmtHora(p.fecha);
+      const subT = cajaMeta.addText(sub);
+      subT.font = Font.boldSystemFont(13.5);
+      subT.textColor = colorSub;
       subT.lineLimit = 1;
-      subT.minimumScaleFactor = 0.75;
+      subT.rightAlignText();
+      const whenT = cajaMeta.addText(etiquetaRelativa(diasHasta(p.fecha)));
+      whenT.font = Font.semiboldSystemFont(9);
+      whenT.textColor = new Color("#FFFFFF", 0.55);
+      whenT.lineLimit = 1;
+      whenT.rightAlignText();
     });
   } else {
-    const sinPartido = colDep.addText(futbol ? "Sin partidos" : "Partidos\nno disponibles");
-    sinPartido.font = Font.systemFont(12);
-    sinPartido.textColor = MUTED;
+    const sinPartido = glass.addText(futbol ? "Sin partidos" : "Partidos no disponibles");
+    sinPartido.font = Font.systemFont(11);
+    sinPartido.textColor = new Color("#FFFFFF", 0.7);
   }
 
   if (hayMotor) {
-    // Separador corto y centrado, con más aire alrededor que el resto de
-    // filas: así se lee como un corte de sección hecho a propósito.
-    colDep.addSpacer(5);
-    const reglaFila = colDep.addStack();
-    reglaFila.layoutHorizontally();
-    reglaFila.size = new Size(anchoInterior, 0);
-    reglaFila.addSpacer();
-    const regla = reglaFila.addStack();
-    regla.size = new Size(30, 2);
-    regla.cornerRadius = 1;
-    regla.backgroundColor = CARD_BORDE;
-    reglaFila.addSpacer();
-    colDep.addSpacer(5);
-    filaMotor(colDep, "F1", F1_COLOR, f1Info);
-    if (motorVisible(f1Info) && motorVisible(motogpInfo)) colDep.addSpacer(3);
-    filaMotor(colDep, "GP", MOTOGP_COLOR, motogpInfo);
+    glass.addSpacer(5);
+    filaMotorClaro(glass, "F1", F1_COLOR, f1Info);
+    if (motorVisible(f1Info) && motorVisible(motogpInfo)) glass.addSpacer(3);
+    filaMotorClaro(glass, "GP", MOTOGP_COLOR, motogpInfo);
   }
 
-  w.addSpacer(6);
+  colDer.addSpacer();
 
-  // --- Pie: tiempo a la izquierda, hora de actualización a la derecha ---
-  const filaInf = w.addStack();
-  filaInf.layoutHorizontally();
-  filaInf.centerAlignContent();
-  // Margen con padding, no con un spacer suelto al principio: un spacer
-  // inicial en una fila sin nada delante no siempre deja hueco de verdad.
-  filaInf.setPadding(0, 10, 0, 0);
-
+  // --- Tiempo, en una píldora flotante a la derecha ---
+  const filaWx = colDer.addStack();
+  filaWx.layoutHorizontally();
+  filaWx.addSpacer();
+  const pill = filaWx.addStack();
+  pill.layoutHorizontally();
+  pill.centerAlignContent();
+  pill.backgroundColor = new Color("#FFFFFF", 0.14);
+  pill.cornerRadius = 15;
+  pill.setPadding(5, 10, 5, 10);
+  pill.spacing = 5;
   if (tiempo && tiempo.actual) {
-    const ic = filaInf.addImage(SFSymbol.named(simboloTiempo(tiempo.actual.codigo, tiempo.actual.esDeDia)).image);
-    ic.imageSize = new Size(19, 19);
-    ic.tintColor = colorTiempo(tiempo.actual.codigo, tiempo.actual.esDeDia);
-    filaInf.addSpacer(4);
-    const t = filaInf.addText(`${Math.round(tiempo.actual.temp)}°`);
-    t.font = Font.boldSystemFont(16);
-    t.textColor = DARK;
-    filaInf.addSpacer(6);
-    // Hoy un poco más grande que mañana, para que se note cuál es el principal.
-    const tmin = filaInf.addText(`${Math.round(tiempo.actual.min)}°`);
-    tmin.font = Font.semiboldSystemFont(11.5);
-    tmin.textColor = new Color("#2F7ED8");
-    const barra = filaInf.addText("/");
-    barra.font = Font.systemFont(11.5);
-    barra.textColor = MUTED;
-    const tmax = filaInf.addText(`${Math.round(tiempo.actual.max)}°`);
-    tmax.font = Font.semiboldSystemFont(11.5);
-    tmax.textColor = new Color("#E0443A");
-
-    const manana = tiempo.dias && tiempo.dias[1];
-    if (manana) {
-      filaInf.addSpacer(10);
-      const etqManana = filaInf.addText("Mañana:");
-      etqManana.font = Font.systemFont(10);
-      etqManana.textColor = MUTED;
-      filaInf.addSpacer(3);
-      const icManana = filaInf.addImage(SFSymbol.named(simboloTiempo(manana.c, true)).image);
-      icManana.imageSize = new Size(12, 12);
-      icManana.tintColor = colorTiempo(manana.c, true);
-      filaInf.addSpacer(2);
-      const tminM = filaInf.addText(`${Math.round(manana.min)}°`);
-      tminM.font = Font.semiboldSystemFont(10);
-      tminM.textColor = new Color("#2F7ED8");
-      const barraM = filaInf.addText("/");
-      barraM.font = Font.systemFont(10);
-      barraM.textColor = MUTED;
-      const tmaxM = filaInf.addText(`${Math.round(manana.max)}°`);
-      tmaxM.font = Font.semiboldSystemFont(10);
-      tmaxM.textColor = new Color("#E0443A");
-    }
+    const ic = pill.addImage(SFSymbol.named(simboloTiempo(tiempo.actual.codigo, tiempo.actual.esDeDia)).image);
+    ic.imageSize = new Size(14, 14);
+    ic.tintColor = Color.white();
+    const t = pill.addText(`${Math.round(tiempo.actual.temp)}°`);
+    t.font = Font.boldSystemFont(15);
+    t.textColor = Color.white();
+    const r = pill.addText(`${Math.round(tiempo.actual.min)}°/${Math.round(tiempo.actual.max)}°`);
+    r.font = Font.semiboldSystemFont(10.5);
+    r.textColor = new Color("#FFFFFF", 0.75);
   } else {
-    const sinTiempo = filaInf.addText("Tiempo no disponible");
-    sinTiempo.font = Font.systemFont(10);
-    sinTiempo.textColor = MUTED;
+    const t = pill.addText("Tiempo no disponible");
+    t.font = Font.systemFont(10);
+    t.textColor = Color.white();
   }
-
-  filaInf.addSpacer();
-
-  const stamp = filaInf.addText("Actualizado " + new Date().toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit", timeZone: TZ }));
-  stamp.font = Font.systemFont(9);
-  stamp.textColor = MUTED;
 
   return w;
 }
