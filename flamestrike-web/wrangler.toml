@@ -1,0 +1,10 @@
+name = "flamestrike-web"
+main = "worker.js"
+compatibility_date = "2024-09-23"
+workers_dev = true
+
+# Dominio raíz: Cloudflare crea el DNS y el certificado al desplegar (la zona flamestrike.app debe estar en esta cuenta).
+routes = [
+  { pattern = "flamestrike.app", custom_domain = true },
+  { pattern = "www.flamestrike.app", custom_domain = true },
+]
