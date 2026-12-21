@@ -413,18 +413,6 @@ function etiquetaRelativa(n) {
   if (n > 1) return `En ${n} días`;
   return `Hace ${-n} días`;
 }
-// Versión corta de etiquetaRelativa(), solo para la fila de partidos del
-// diseño "foto a toda pantalla": ahí el hueco junto al resultado es estrecho
-// (hay dos escudos por fila) y "Hace 2 días"/"En 29 días" no entra sin
-// cortarse.
-function etiquetaRelativaCorta(n) {
-  if (n == null) return "";
-  if (n === 0) return "Hoy";
-  if (n === 1) return "Mañana";
-  if (n === -1) return "Ayer";
-  if (n > 1) return `${n}d`;
-  return `${-n}d`;
-}
 function proximaF1Info(f1) {
   if (!f1) return null;
   // /api/f1 ya resuelve cuál es "la próxima a disputarse": si la más cercana
@@ -554,8 +542,9 @@ async function construirWidget() {
   const f1Info = proximaF1Info(f1);
   const motogpInfo = proximaMotoGPInfo(motogp);
   const hayMotor = motorVisible(f1Info) || motorVisible(motogpInfo);
-  // Con los escudos grandes, si debajo van F1/MotoGP solo caben 3 partidos.
-  const partidos = partidosProximos(futbol || {}, hayMotor ? 3 : 4);
+  // Con el resultado y el día en dos líneas (más legible) ya solo caben 3
+  // partidos sin que la tarjeta de cristal se quede corta, haya o no motor.
+  const partidos = partidosProximos(futbol || {}, 3);
   const escudos = cargarEscudosDesdeCache(partidos);
   const fotoUrl = mundo && mundo.apertura && mundo.apertura.img;
   const fotoMundo = fotoUrl ? leerImagenCache(fotoUrl) : null;
@@ -675,19 +664,31 @@ async function construirWidget() {
 
       filaP.addSpacer(); // empuja el resultado/hora al borde derecho
 
-      // Una sola línea (día/hora + resultado), no dos apiladas: con los dos
-      // escudos por partido ya no sobra alto para dos líneas de texto sin
-      // que la tarjeta de cristal se quede corta y el resto se salga de ella.
+      // Resultado y día en dos líneas separadas (no todo pegado en una), en
+      // dos tamaños y colores distintos: el resultado grande y destacado, el
+      // día más pequeño y apagado debajo. Con solo 3 partidos en vez de 4 sí
+      // hay alto de sobra para esto sin que la tarjeta se quede corta.
+      const cajaMeta = filaP.addStack();
+      cajaMeta.layoutVertically();
+      cajaMeta.spacing = 1;
       let sub, colorSub = new Color("#E8C35A");
-      if (p.estado === "final") sub = `${etiquetaRelativaCorta(diasHasta(p.fecha))} ${p.gl}-${p.gv}`;
+      if (p.estado === "final") sub = `${p.gl}-${p.gv}`;
       else if (p.estado === "en_juego") { sub = `${p.gl ?? 0}-${p.gv ?? 0}·`; colorSub = DOWN; }
-      else sub = `${etiquetaRelativaCorta(diasHasta(p.fecha))} ${fmtHora(p.fecha)}`;
-      const subT = filaP.addText(sub);
-      subT.font = Font.semiboldSystemFont(11.5);
+      else sub = fmtHora(p.fecha);
+      const subT = cajaMeta.addText(sub);
+      subT.font = Font.boldSystemFont(15);
       subT.textColor = colorSub;
       subT.lineLimit = 1;
-      subT.minimumScaleFactor = 0.7;
+      subT.minimumScaleFactor = 0.8;
       subT.rightAlignText();
+      if (p.estado !== "en_juego") {
+        const whenT = cajaMeta.addText(etiquetaRelativa(diasHasta(p.fecha)));
+        whenT.font = Font.semiboldSystemFont(10);
+        whenT.textColor = new Color("#FFFFFF", 0.55);
+        whenT.lineLimit = 1;
+        whenT.minimumScaleFactor = 0.75;
+        whenT.rightAlignText();
+      }
     });
   } else {
     const sinPartido = glass.addText(futbol ? "Sin partidos" : "Partidos no disponibles");
