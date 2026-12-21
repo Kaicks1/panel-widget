@@ -413,6 +413,18 @@ function etiquetaRelativa(n) {
   if (n > 1) return `En ${n} días`;
   return `Hace ${-n} días`;
 }
+// Versión corta de etiquetaRelativa(), solo para la fila de partidos del
+// diseño "foto a toda pantalla": ahí el hueco junto al resultado es estrecho
+// (hay dos escudos por fila) y "Hace 2 días"/"En 29 días" no entra sin
+// cortarse.
+function etiquetaRelativaCorta(n) {
+  if (n == null) return "";
+  if (n === 0) return "Hoy";
+  if (n === 1) return "Mañana";
+  if (n === -1) return "Ayer";
+  if (n > 1) return `${n}d`;
+  return `${-n}d`;
+}
 function proximaF1Info(f1) {
   if (!f1) return null;
   // /api/f1 ya resuelve cuál es "la próxima a disputarse": si la más cercana
@@ -560,7 +572,10 @@ async function construirWidget() {
   const ANCHO_FOTO = 128;
   const GAP = 4;
   const ANCHO_DER = 202;
-  const ALTO = 168;
+  // Más bajo que la primera estimación: con 168 el titular y la píldora del
+  // tiempo se salían del hueco real del widget mediano en el móvil y se
+  // cortaban. 154 deja margen de sobra.
+  const ALTO = 154;
 
   const w = new ListWidget();
   w.backgroundGradient = fondoFotoHero();
@@ -575,7 +590,7 @@ async function construirWidget() {
   const colFoto = fila.addStack();
   colFoto.size = new Size(ANCHO_FOTO, ALTO);
   colFoto.layoutVertically();
-  colFoto.setPadding(16, 14, 14, 14);
+  colFoto.setPadding(12, 12, 10, 12);
   const fotoLista = fotoConDegradado(fotoMundo, ANCHO_FOTO, ALTO);
   if (fotoLista) colFoto.backgroundImage = fotoLista;
 
@@ -592,7 +607,7 @@ async function construirWidget() {
   const headF = colFoto.addText(apertura && apertura.titulo ? apertura.titulo : "Sin titular disponible");
   headF.font = Font.boldSystemFont(14);
   headF.textColor = Color.white();
-  headF.lineLimit = 5;
+  headF.lineLimit = 4;
   // Encoger poco: si un titular largo no cabe, mejor que se corte con "…"
   // a que vuelva a quedar en letra diminuta.
   headF.minimumScaleFactor = 0.85;
@@ -603,19 +618,19 @@ async function construirWidget() {
   const colDer = fila.addStack();
   colDer.size = new Size(ANCHO_DER, ALTO);
   colDer.layoutVertically();
-  colDer.setPadding(14, 0, 14, 14);
+  colDer.setPadding(12, 0, 10, 12);
 
-  const PAD_GLASS = 11;
+  const PAD_GLASS = 10;
   const glass = colDer.addStack();
   glass.layoutVertically();
   glass.backgroundColor = new Color("#FFFFFF", 0.13);
   glass.cornerRadius = 16;
   glass.borderWidth = 1;
   glass.borderColor = new Color("#FFFFFF", 0.18);
-  glass.setPadding(9, PAD_GLASS, 9, PAD_GLASS);
+  glass.setPadding(8, PAD_GLASS, 7, PAD_GLASS);
   glass.spacing = 0; // el espaciado se controla a mano con addSpacer
 
-  const anchoInterior = ANCHO_DER - 14 - PAD_GLASS * 2;
+  const anchoInterior = ANCHO_DER - 12 - PAD_GLASS * 2;
   const ESCUDO = 15;
   const FUENTE_EQUIPO = 12;
   // Columna de ancho fijo para cada sigla de equipo, con margen para siglas
@@ -625,7 +640,7 @@ async function construirWidget() {
 
   if (partidos.length) {
     partidos.forEach((p, i) => {
-      if (i > 0) glass.addSpacer(hayMotor ? 4 : 6);
+      if (i > 0) glass.addSpacer(hayMotor ? 3 : 5);
       const filaP = glass.addStack();
       filaP.layoutHorizontally();
       filaP.centerAlignContent();
@@ -659,22 +674,19 @@ async function construirWidget() {
 
       filaP.addSpacer(); // empuja el resultado/hora al borde derecho
 
-      const cajaMeta = filaP.addStack();
-      cajaMeta.layoutVertically();
+      // Una sola línea (día/hora + resultado), no dos apiladas: con los dos
+      // escudos por partido ya no sobra alto para dos líneas de texto sin
+      // que la tarjeta de cristal se quede corta y el resto se salga de ella.
       let sub, colorSub = new Color("#E8C35A");
-      if (p.estado === "final") sub = `${p.gl}-${p.gv}`;
+      if (p.estado === "final") sub = `${etiquetaRelativaCorta(diasHasta(p.fecha))} ${p.gl}-${p.gv}`;
       else if (p.estado === "en_juego") { sub = `${p.gl ?? 0}-${p.gv ?? 0}·`; colorSub = DOWN; }
-      else sub = fmtHora(p.fecha);
-      const subT = cajaMeta.addText(sub);
-      subT.font = Font.boldSystemFont(13.5);
+      else sub = `${etiquetaRelativaCorta(diasHasta(p.fecha))} ${fmtHora(p.fecha)}`;
+      const subT = filaP.addText(sub);
+      subT.font = Font.semiboldSystemFont(11.5);
       subT.textColor = colorSub;
       subT.lineLimit = 1;
+      subT.minimumScaleFactor = 0.7;
       subT.rightAlignText();
-      const whenT = cajaMeta.addText(etiquetaRelativa(diasHasta(p.fecha)));
-      whenT.font = Font.semiboldSystemFont(9);
-      whenT.textColor = new Color("#FFFFFF", 0.55);
-      whenT.lineLimit = 1;
-      whenT.rightAlignText();
     });
   } else {
     const sinPartido = glass.addText(futbol ? "Sin partidos" : "Partidos no disponibles");
@@ -700,7 +712,7 @@ async function construirWidget() {
   pill.centerAlignContent();
   pill.backgroundColor = new Color("#FFFFFF", 0.14);
   pill.cornerRadius = 15;
-  pill.setPadding(5, 10, 5, 10);
+  pill.setPadding(4, 9, 4, 9);
   pill.spacing = 5;
   if (tiempo && tiempo.actual) {
     const ic = pill.addImage(SFSymbol.named(simboloTiempo(tiempo.actual.codigo, tiempo.actual.esDeDia)).image);
