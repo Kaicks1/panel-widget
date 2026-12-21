@@ -2,7 +2,7 @@
 """Genera worker.js (un solo fichero, listo para pegar o desplegar) incrustando assets/ en src/worker.src.js."""
 import base64, json, pathlib
 here = pathlib.Path(__file__).parent
-TYPES = {'.webp': 'image/webp', '.jpg': 'image/jpeg', '.woff2': 'font/woff2'}
+TYPES = {'.webp': 'image/webp', '.jpg': 'image/jpeg', '.png': 'image/png', '.woff2': 'font/woff2'}
 assets = {}
 for f in sorted((here / 'assets').iterdir()):
     prefix = '/f/' if f.suffix == '.woff2' else '/img/'
