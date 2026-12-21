@@ -402,7 +402,7 @@ export default {
     const html = PAGES[path];
     return new Response(html || NOT_FOUND, {
       status: html ? 200 : 404,
-      headers: { ...SEC, 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, max-age=300' },
+      headers: { ...SEC, 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': html ? 'public, max-age=0, must-revalidate' : 'no-store' },
     });
   },
 };
