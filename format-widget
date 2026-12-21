@@ -206,6 +206,19 @@ function leerImagenCache(url) {
     return fm.readImage(p);
   } catch (e) { return null; }
 }
+// Versión síncrona, sin red: lee del disco los escudos que ya se hayan
+// guardado antes. Se usa para construir el widget al instante con lo último
+// bueno que haya, sin esperar nunca a la red para decidir qué se ve.
+function cargarEscudosDesdeCache(partidos) {
+  const urls = [...new Set(partidos.flatMap(p => [escudoLocal(p), escudoVisit(p)]).filter(Boolean))];
+  const mapa = new Map();
+  urls.forEach((url) => {
+    const img = leerImagenCache(url);
+    if (img) mapa.set(url, img);
+  });
+  return mapa;
+}
+
 async function cargarEscudos(partidos) {
   const urls = [...new Set(partidos.flatMap(p => [escudoLocal(p), escudoVisit(p)]).filter(Boolean))];
   const mapa = new Map();
@@ -236,14 +249,33 @@ function agregarEscudo(contenedor, imagen, tam = 12) {
 // existe, la tarjeta simplemente se dibuja sin foto, sin romper nada.
 async function cargarImagenSegura(url) {
   if (!url) return null;
+  const anterior = leerImagenCache(url);
   const intento = (async () => {
     try {
       const req = new Request(url);
       req.timeoutInterval = 3;
-      return await req.loadImage();
-    } catch (e) { return null; }
+      const img = await req.loadImage();
+      try { fm.writeImage(rutaImagenCache(url), img); } catch (e) { /* si no se puede guardar, se sigue sin caché */ }
+      return img;
+    } catch (e) { return anterior; }
   })();
-  return conLimite(intento, 3000, null);
+  return conLimite(intento, 3000, anterior);
+}
+
+// Dispara en paralelo, sin condicionar nada de lo ya construido, el refresco
+// de los datos y las imágenes en caché. El plan de red en el móvil puede
+// tardar 10-15s SOLO en despertar la conexión si llevaba un rato sin usarse
+// (DNS + TLS en frío), algo que ningún tope de milisegundos razonable puede
+// evitar; por eso el widget nunca espera a esto para decidir qué mostrar,
+// solo le deja un margen acotado por si la conexión ya estaba caliente y da
+// tiempo a guardar algo nuevo de cara al siguiente refresco.
+function refrescarCacheEnSegundoPlano(partidos, fotoUrl) {
+  return Promise.all([
+    getJSONSeguro("/api/tiempo"), getJSONSeguro("/api/futbol"), getJSONSeguro("/api/mundo"),
+    getJSONSeguro("/api/f1"), getJSONSeguro("/api/motogp"),
+    cargarEscudos(partidos),
+    cargarImagenSegura(fotoUrl),
+  ]);
 }
 
 // Orden siempre cronológico, del más antiguo (arriba) al más reciente/futuro
@@ -431,21 +463,28 @@ function filaMotor(contenedor, texto, color, info) {
 }
 
 async function construirWidget() {
-  const [tiempo, futbol, mundo, f1, motogp] = await Promise.all([
-    getJSONSeguro("/api/tiempo"), getJSONSeguro("/api/futbol"),
-    getJSONSeguro("/api/mundo"),
-    getJSONSeguro("/api/f1"), getJSONSeguro("/api/motogp"),
-  ]);
+  // Se construye siempre con lo último guardado en disco, al instante y sin
+  // esperar nada a la red (ver refrescarCacheEnSegundoPlano): así el diseño
+  // enriquecido sale siempre, en vez de arriesgarse a caer al simplificado
+  // cada vez que la conexión esté "fría".
+  const tiempo = leerCache("/api/tiempo");
+  const futbol = leerCache("/api/futbol");
+  const mundo = leerCache("/api/mundo");
+  const f1 = leerCache("/api/f1");
+  const motogp = leerCache("/api/motogp");
 
   const f1Info = proximaF1Info(f1);
   const motogpInfo = proximaMotoGPInfo(motogp);
   const hayMotor = motorVisible(f1Info) || motorVisible(motogpInfo);
   // Con los escudos grandes, si debajo van F1/MotoGP solo caben 3 partidos.
   const partidos = partidosProximos(futbol || {}, hayMotor ? 3 : 4);
-  const [escudos, fotoMundo] = await Promise.all([
-    cargarEscudos(partidos),
-    cargarImagenSegura(mundo && mundo.apertura && mundo.apertura.img),
-  ]);
+  const escudos = cargarEscudosDesdeCache(partidos);
+  const fotoUrl = mundo && mundo.apertura && mundo.apertura.img;
+  const fotoMundo = fotoUrl ? leerImagenCache(fotoUrl) : null;
+
+  // Margen corto para refrescar la caché de cara al próximo refresco; no
+  // cambia nada de lo que ya se ha calculado arriba.
+  await conLimite(refrescarCacheEnSegundoPlano(partidos, fotoUrl), 6000, null);
 
   const w = new ListWidget();
   w.backgroundGradient = fondoWidget();
@@ -622,7 +661,12 @@ async function construirWidget() {
 // Dos columnas: tiempo de Pamplona a la izquierda (icono, temperatura grande,
 // máx/mín pequeña debajo) y, a la derecha, solo los partidos de HOY.
 async function construirWidgetBloqueo() {
-  const [tiempo, futbol] = await Promise.all([getJSONSeguro("/api/tiempo"), getJSONSeguro("/api/futbol")]);
+  const tiempo = leerCache("/api/tiempo");
+  const futbol = leerCache("/api/futbol");
+
+  // Margen corto para refrescar la caché de cara al próximo refresco; no
+  // cambia nada de lo que ya se ha leído arriba.
+  await conLimite(Promise.all([getJSONSeguro("/api/tiempo"), getJSONSeguro("/api/futbol")]), 4000, null);
 
   // Partidos de hoy: finalizados, en juego, o programados para hoy pero que
   // aún no han empezado (esos se muestran con su hora en vez de marcador).
@@ -849,16 +893,16 @@ async function errorWidget(e) {
 
 const esBloqueo = typeof config.widgetFamily === "string" && config.widgetFamily.startsWith("accessory");
 
-// Red de seguridad final: cada llamada de red ya tiene su propio tope, corto
-// a propósito (ver conLimite): en vez de esperar mucho a que llegue algo
-// fresco, se prefiere caer rápido al último dato en caché y construir el
-// diseño enriquecido igualmente con eso. Así el conjunto nunca debería
-// tardar más que unos pocos segundos, pero por si algo se escapara
-// igualmente nos quedamos colgados, este límite de 12s es el último recurso.
+// Red de seguridad final: construirWidget()/construirWidgetBloqueo() ya
+// pintan siempre con lo que haya en caché, sin esperar a la red, y el
+// refresco de fondo que intentan tiene su propio margen acotado (ver
+// refrescarCacheEnSegundoPlano). Así el conjunto nunca debería tardar más
+// que ese margen, pero por si algo se escapara igualmente nos quedamos
+// colgados, este límite de 10s es el último recurso.
 let widget;
 try {
   const construir = esBloqueo ? construirWidgetBloqueo() : construirWidget();
-  widget = await conLimite(construir, 12000, "AGOTADO");
+  widget = await conLimite(construir, 10000, "AGOTADO");
   if (widget === "AGOTADO") throw new Error("Tardó demasiado en responder");
 } catch (e) {
   widget = esBloqueo ? await errorWidgetBloqueo(e) : await errorWidget(e);
