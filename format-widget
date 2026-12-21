@@ -67,17 +67,39 @@ function leerCache(path) {
   } catch (e) { return null; }
 }
 
-// Pide un dato; si falla (sin conexión, timeout, o el Worker devuelve error),
-// cae al último dato guardado en el dispositivo en vez de dejar el hueco en
-// blanco. Solo devuelve null si nunca se ha podido guardar nada de esa fuente.
+// req.timeoutInterval no siempre se respeta en Scriptable (una petición puede
+// quedarse colgada sin resolver ni fallar nunca, sobre todo si iOS está
+// regenerando muchos widgets a la vez, p.ej. al cambiar el modo de apariencia).
+// conLimite() pone un tope nuestro, en JS puro, que SIEMPRE se cumple: si se
+// llega al límite, nos quedamos con el valor por defecto y seguimos, en vez
+// de dejar que el widget entero se quede colgado hasta que Scriptable lo mate
+// con "Received timeout when running script.".
+function conLimite(promesa, ms, porDefecto) {
+  return new Promise((resolve) => {
+    const t = setTimeout(() => resolve(porDefecto), ms);
+    promesa.then(
+      (v) => { clearTimeout(t); resolve(v); },
+      () => { clearTimeout(t); resolve(porDefecto); }
+    );
+  });
+}
+
+// Pide un dato con un tope de tiempo total propio; si falla o se pasa del
+// tiempo (sin conexión, timeout, Worker caído, o una petición colgada que
+// nunca llega a resolverse), cae al último dato guardado en el dispositivo en
+// vez de dejar el hueco en blanco o colgar el widget entero.
 async function getJSONSeguro(path) {
-  try {
-    const datos = await getJSON(path);
-    guardarCache(path, datos);
-    return datos;
-  } catch (e) {
-    return leerCache(path);
-  }
+  const anterior = leerCache(path);
+  const intento = (async () => {
+    try {
+      const datos = await getJSON(path);
+      guardarCache(path, datos);
+      return datos;
+    } catch (e) {
+      return anterior;
+    }
+  })();
+  return conLimite(intento, 6000, anterior);
 }
 
 function eur(v, d = 0) {
@@ -168,11 +190,15 @@ async function cargarEscudos(partidos) {
   const urls = [...new Set(partidos.flatMap(p => [escudoLocal(p), escudoVisit(p)]).filter(Boolean))];
   const mapa = new Map();
   await Promise.all(urls.map(async (url) => {
-    try {
-      const req = new Request(url);
-      req.timeoutInterval = 5;
-      mapa.set(url, await req.loadImage());
-    } catch (e) { /* sin escudo, seguimos sin él */ }
+    const intento = (async () => {
+      try {
+        const req = new Request(url);
+        req.timeoutInterval = 5;
+        return await req.loadImage();
+      } catch (e) { return null; /* sin escudo, seguimos sin él */ }
+    })();
+    const img = await conLimite(intento, 3000, null);
+    if (img) mapa.set(url, img);
   }));
   return mapa;
 }
@@ -187,11 +213,14 @@ function agregarEscudo(contenedor, imagen, tam = 12) {
 // existe, la tarjeta simplemente se dibuja sin foto, sin romper nada.
 async function cargarImagenSegura(url) {
   if (!url) return null;
-  try {
-    const req = new Request(url);
-    req.timeoutInterval = 6;
-    return await req.loadImage();
-  } catch (e) { return null; }
+  const intento = (async () => {
+    try {
+      const req = new Request(url);
+      req.timeoutInterval = 6;
+      return await req.loadImage();
+    } catch (e) { return null; }
+  })();
+  return conLimite(intento, 4000, null);
 }
 
 // Orden siempre cronológico, del más antiguo (arriba) al más reciente/futuro
@@ -714,12 +743,44 @@ function bloqueFinanzas(contenedor, simbolo, colorIcono, principal, cambio24, se
   }
 }
 
+// Si hay que recurrir al widget de error (por ejemplo, el tope de 15s de más
+// abajo), al menos intentamos rescatar del disco lo último que se guardó bien
+// (tiempo + próximo partido) en vez de dejar solo un aviso vacío. Lectura
+// puramente local (sin red), así que no puede colgarse.
+function resumenCache() {
+  const partes = [];
+  const tiempo = leerCache("/api/tiempo");
+  if (tiempo && tiempo.actual) {
+    partes.push(`${Math.round(tiempo.actual.temp)}° · máx ${Math.round(tiempo.actual.max)}°/mín ${Math.round(tiempo.actual.min)}°`);
+  }
+  const futbol = leerCache("/api/futbol");
+  if (futbol) {
+    const prox = partidosProximos(futbol, 1)[0];
+    if (prox) {
+      const centro = prox.estado === "proximo" ? fmtHora(prox.fecha) : `${prox.gl ?? 0}-${prox.gv ?? 0}`;
+      partes.push(`${abrev(prox.local)} ${centro} ${abrev(prox.visitante)}`);
+    }
+  }
+  return partes;
+}
+
 async function errorWidgetBloqueo(e) {
   const w = new ListWidget();
   w.setPadding(2, 6, 2, 6);
-  const t = w.addText("Panel no disponible");
-  t.font = Font.systemFont(11);
-  t.textColor = Color.white();
+  const partes = resumenCache();
+  if (partes.length) {
+    partes.forEach((linea, i) => {
+      const t = w.addText(linea);
+      t.font = i === 0 ? Font.semiboldSystemFont(14) : Font.semiboldSystemFont(11);
+      t.textColor = Color.white();
+      t.lineLimit = 1;
+      t.minimumScaleFactor = 0.7;
+    });
+  } else {
+    const t = w.addText("Panel no disponible");
+    t.font = Font.systemFont(11);
+    t.textColor = Color.white();
+  }
   w.refreshAfterDate = new Date(Date.now() + 5 * 60 * 1000);
   return w;
 }
@@ -728,21 +789,44 @@ async function errorWidget(e) {
   const w = new ListWidget();
   w.backgroundGradient = fondoWidget();
   w.setPadding(14, 14, 14, 14);
-  const t = w.addText("No se pudo cargar el panel");
-  t.font = Font.boldSystemFont(13);
-  t.textColor = DARK;
-  const sub = w.addText(String((e && e.message) || e));
-  sub.font = Font.systemFont(10);
-  sub.textColor = MUTED;
+  const partes = resumenCache();
+  if (partes.length) {
+    const aviso = w.addText("Sin conexión · última info guardada");
+    aviso.font = Font.systemFont(9);
+    aviso.textColor = MUTED;
+    w.addSpacer(4);
+    partes.forEach((linea, i) => {
+      const t = w.addText(linea);
+      t.font = i === 0 ? Font.boldSystemFont(20) : Font.semiboldSystemFont(13);
+      t.textColor = DARK;
+      t.lineLimit = 1;
+      t.minimumScaleFactor = 0.7;
+    });
+  } else {
+    const t = w.addText("No se pudo cargar el panel");
+    t.font = Font.boldSystemFont(13);
+    t.textColor = DARK;
+    const sub = w.addText(String((e && e.message) || e));
+    sub.font = Font.systemFont(10);
+    sub.textColor = MUTED;
+  }
   w.refreshAfterDate = new Date(Date.now() + 5 * 60 * 1000);
   return w;
 }
 
 const esBloqueo = typeof config.widgetFamily === "string" && config.widgetFamily.startsWith("accessory");
 
+// Red de seguridad final: cada llamada de red ya tiene su propio tope (ver
+// conLimite), pero por si algo se escapara igualmente nos quedamos colgados,
+// esto pone un límite duro al conjunto. Así nunca debería llegar a saltar el
+// "Received timeout when running script." de Scriptable: antes de esos ~15s
+// renunciamos nosotros mismos y mostramos el error (que a su vez usa lo
+// último en caché siempre que puede).
 let widget;
 try {
-  widget = esBloqueo ? await construirWidgetBloqueo() : await construirWidget();
+  const construir = esBloqueo ? construirWidgetBloqueo() : construirWidget();
+  widget = await conLimite(construir, 15000, "AGOTADO");
+  if (widget === "AGOTADO") throw new Error("Tardó demasiado en responder");
 } catch (e) {
   widget = esBloqueo ? await errorWidgetBloqueo(e) : await errorWidget(e);
 }
