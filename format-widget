@@ -189,20 +189,38 @@ function abrev(nombre) {
 const escudoLocal = (p) => p.escudoL || p.escudoLocal || "";
 const escudoVisit = (p) => p.escudoV || p.escudoVisitante || "";
 
-// Descarga (en paralelo, con caché por URL) los escudos que hagan falta para
-// los partidos que se van a mostrar. Un escudo que falle simplemente no se dibuja.
+// Descarga en paralelo los escudos que hagan falta. Los escudos vienen
+// siempre de las mismas URLs (un equipo no cambia de escudo), así que se
+// guardan en disco la primera vez que cargan bien: las veces siguientes
+// salen al instante desde la caché, sin depender de que el CDN de turno
+// responda a tiempo. Esto es lo que hacía que a veces saliera un escudo y a
+// veces no, sin ningún patrón: un timeout de red que unas veces se ganaba y
+// otras no.
+function rutaImagenCache(url) {
+  return fm.joinPath(CACHE_DIR, "img_" + url.replace(/[^a-zA-Z0-9]/g, "_") + ".png");
+}
+function leerImagenCache(url) {
+  try {
+    const p = rutaImagenCache(url);
+    if (!fm.fileExists(p)) return null;
+    return fm.readImage(p);
+  } catch (e) { return null; }
+}
 async function cargarEscudos(partidos) {
   const urls = [...new Set(partidos.flatMap(p => [escudoLocal(p), escudoVisit(p)]).filter(Boolean))];
   const mapa = new Map();
   await Promise.all(urls.map(async (url) => {
+    const anterior = leerImagenCache(url);
     const intento = (async () => {
       try {
         const req = new Request(url);
         req.timeoutInterval = 5;
-        return await req.loadImage();
-      } catch (e) { return null; /* sin escudo, seguimos sin él */ }
+        const img = await req.loadImage();
+        try { fm.writeImage(rutaImagenCache(url), img); } catch (e) { /* si no se puede guardar, se sigue sin caché */ }
+        return img;
+      } catch (e) { return anterior; /* sin red, nos quedamos con el escudo ya guardado */ }
     })();
-    const img = await conLimite(intento, 3000, null);
+    const img = await conLimite(intento, 4000, anterior);
     if (img) mapa.set(url, img);
   }));
   return mapa;
