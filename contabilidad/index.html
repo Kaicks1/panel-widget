@@ -4,30 +4,35 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Cuentas Flamestrike</title>
-<meta name="claude:search" content="Libro de cuentas de una sociedad limitada: registro de gastos e ingresos con IVA, conversión de dólares a euros, suscripciones recurrentes cuyos cargos se crean solos en cada renovación, con opción de darlas de baja. Muestra resultado, gasto mensual, gráficas por mes, categoría y proveedor, y una tabla editable con filtros y exportación CSV. Estilo de página de economía de periódico, fondo rosado, tipografía Libre Franklin.">
+<meta name="claude:search" content="Libro de cuentas de una sociedad limitada: registro de gastos e ingresos con IVA, conversión de dólares a euros, suscripciones recurrentes cuyos cargos se crean solos en cada renovación, con opción de darlas de baja. Muestra resultado, gasto mensual, gráficas por mes, categoría y proveedor, y una tabla editable con filtros y exportación CSV. Identidad corporativa oscura: fondo casi negro, resplandor naranja, dorado y azul real, con el logotipo de pergaminos en la cabecera.">
+<link rel="icon" href="emblem.webp">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;500;600;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:light dark;
---bg:light-dark(#ffe3dc,#1c1512);--card:light-dark(#fff3ef,#261d19);--ink:light-dark(#1a1817,#f6ebe6);--mute:light-dark(#6b5f5a,#b3a49c);
---line:light-dark(#e8c3b8,#3d302a);--teal:light-dark(#0d7680,#4fb7bf);--claret:light-dark(#990f3d,#ff6f8f);--tint:light-dark(#f7cfc4,#33261f)}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+:root{color-scheme:dark;
+--bg:#02020e;--card:#0a0a1a;--ink:#f7f1e6;--mute:#a9a093;--line:#262338;
+--claret:#ff8a1f;--teal:#4f7bff;--gold:#e9b44c;--tint:#1d1a33;--glow:0 0 18px #ff7a0055}
 *{box-sizing:border-box;min-width:0}
 html{scroll-padding-top:72px}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Libre Franklin",system-ui,sans-serif;overflow-x:clip}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
 .band{padding-block:clamp(24px,4vw,52px);padding-inline:max(5vw,16px)}
 .wrap{max-width:1240px;margin:0 auto}
-h1{font-size:clamp(32px,5vw,50px);line-height:1.05;font-weight:800;margin:6px 0 12px;letter-spacing:-.01em}
-h2{font-size:24px;line-height:1.15;font-weight:800;margin:0 0 14px}
+h1,h2,.fig strong,.sub strong{font-family:Montserrat,Inter,system-ui,sans-serif}
+h1{font-size:clamp(30px,3.6vw,42px);line-height:1.05;font-weight:800;margin:6px 0 12px;letter-spacing:-.01em}
+h2{font-size:24px;line-height:1.15;font-weight:700;margin:0 0 14px;color:var(--gold)}
 h3{font-size:16px;margin:0 0 10px;font-weight:700}
 p{margin:0}
 .kick{color:var(--mute);font-size:15px}
 .lede{font-size:18px;max-width:62ch}
 .lede b{color:var(--claret)}
-.top{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:clamp(20px,4vw,48px);align-items:end}
-.co{border-top:3px solid var(--ink);padding-top:10px;font-size:14px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 14px}
+header{background:radial-gradient(ellipse 60% 70% at 18% 30%,#ff7a0018,transparent 70%),#01010e}
+.top{display:grid;grid-template-columns:minmax(0,260px) minmax(0,1.3fr) minmax(0,1fr);gap:clamp(20px,3.5vw,44px);align-items:center}
+.logo{width:100%;max-width:260px;aspect-ratio:1;display:block;-webkit-mask-image:radial-gradient(circle,#000 70%,transparent 88%);mask-image:radial-gradient(circle,#000 70%,transparent 88%)}
+.glowline{height:2px;margin:26px 0 0;background:linear-gradient(90deg,transparent,#ff8a1f 30%,#ffd29a 50%,#ff8a1f 70%,transparent);box-shadow:0 0 14px #ff8a1f88}
+.alt{background:#07071a}
+.co{border-top:2px solid var(--gold);padding-top:10px;font-size:14px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 14px}
 .co dt{color:var(--mute)}.co dd{margin:0;font-weight:600}
-.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:0;border-top:1px solid var(--ink);border-bottom:1px solid var(--ink);margin-top:26px}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:0;border-bottom:1px solid var(--line);margin-top:0}
 .fig{padding:14px 16px 14px 0}
 .fig+.fig{border-left:1px solid var(--line);padding-left:16px}
 .fig span{display:block;font-size:13px;color:var(--mute)}
@@ -35,21 +40,20 @@ p{margin:0}
 .fig small{font-size:13px;color:var(--mute)}
 .neg{color:var(--claret)}.pos{color:var(--teal)}
 .chart{margin-top:24px}
-.cols{display:flex;align-items:flex-end;gap:10px;height:230px;border-bottom:2px solid var(--ink);padding-top:24px}
+.cols{display:flex;align-items:flex-end;gap:10px;height:230px;border-bottom:2px solid var(--gold);padding-top:24px}
 .col{flex:1;max-width:110px;display:flex;gap:3px;align-items:flex-end;height:100%;position:relative}
 .col i{flex:1;display:block;border-radius:2px 2px 0 0;min-height:2px}
-.col i.g{background:var(--claret)}.col i.c{background:var(--teal)}
+.col i.g{background:linear-gradient(#ffb15c,#ff7a00);box-shadow:var(--glow)}.col i.c{background:var(--teal)}
 .col em{position:absolute;left:0;right:0;font-style:normal;font-size:13px;font-weight:600;text-align:center;font-variant-numeric:tabular-nums}
 .mlab{display:flex;gap:10px;font-size:13px;color:var(--mute);margin-top:6px}.mlab span{flex:1;max-width:110px;text-align:center}
 .key{display:flex;gap:18px;font-size:14px;margin-top:10px;flex-wrap:wrap}
 .key b{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:6px;vertical-align:-1px}
 .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:clamp(20px,4vw,44px)}
 .bars div{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr) auto;gap:10px;align-items:center;font-size:14px;padding:5px 0}
-.bars i{display:block;height:14px;background:var(--claret);border-radius:2px}
+.bars i{display:block;height:14px;background:linear-gradient(90deg,#ff7a00,#ffb15c);border-radius:2px}
 .bars b{font-variant-numeric:tabular-nums}
-.alt{background:var(--card)}
 .subs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:14px}
-.sub{border-top:3px solid var(--claret);padding-top:10px}
+.sub{border:1px solid var(--line);border-radius:10px;padding:14px;background:var(--card);padding-top:10px}
 .sub strong{font-size:22px;font-weight:800;display:block}
 .sub p{font-size:14px;color:var(--mute)}
 .sub button{margin-top:8px;min-height:36px;font-size:14px;border-color:var(--line)}
@@ -60,35 +64,39 @@ input,select,textarea,button{font:inherit;font-size:16px;color:var(--ink)}
 input,select{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:9px 10px;min-height:44px}
 .alt input,.alt select{background:var(--bg)}
 button{min-height:44px;padding:0 16px;border-radius:6px;border:1px solid var(--ink);background:transparent;cursor:pointer;font-weight:600}
-button.pri{background:var(--ink);color:var(--bg)}
+button.pri{background:linear-gradient(#ffa040,#ff7a00);border-color:#ff8a1f;color:#1a0b00;box-shadow:var(--glow)}
+button{border-color:var(--gold)}
 button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
 .scroll{overflow-x:auto}
 table{width:100%;border-collapse:collapse;font-size:15px}
-th{text-align:left;font-size:13px;color:var(--mute);font-weight:600;border-bottom:2px solid var(--ink);padding:8px 8px 6px}
+th{text-align:left;font-size:13px;color:var(--mute);font-weight:600;border-bottom:2px solid var(--gold);padding:8px 8px 6px}
 td{border-bottom:1px solid var(--line);padding:9px 8px;vertical-align:top}
 td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 td small{display:block;color:var(--mute);font-size:13px}
 .tag{font-size:13px;padding:2px 8px;border-radius:99px;background:var(--tint);white-space:nowrap}
 .rowb{display:flex;gap:6px;justify-content:flex-end}
 .rowb button{min-height:36px;padding:0 10px;font-size:14px;border-color:var(--line)}
-tfoot td{font-weight:800;border-bottom:0;border-top:2px solid var(--ink)}
+tfoot td{font-weight:800;border-bottom:0;border-top:2px solid var(--gold)}
 dialog{border:0;border-radius:10px;background:var(--card);color:var(--ink);padding:0;width:min(640px,calc(100vw - 24px));max-height:calc(100vh - 24px)}
-dialog::backdrop{background:#0008}
+dialog::backdrop{background:#000b}
+dialog{border:1px solid var(--line)!important}
 form.f{padding:22px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 14px}
 form.f label{display:grid;gap:4px;font-size:14px;color:var(--mute)}
 form.f .w{grid-column:1/-1}
 form.f input,form.f select{width:100%;background:var(--bg)}
-.seg{display:flex;border:1px solid var(--ink);border-radius:6px;overflow:hidden}
+.seg{display:flex;border:1px solid var(--gold);border-radius:6px;overflow:hidden}
 .seg label{flex:1;display:block!important;text-align:center;padding:10px;cursor:pointer;color:var(--ink)!important;font-weight:600}
 .seg input{position:absolute;opacity:0}
-.seg label:has(input:checked){background:var(--ink);color:var(--bg)!important}
+.seg label:has(input:checked){background:var(--gold);color:#1a0b00!important}
 .calc{grid-column:1/-1;font-size:14px;color:var(--mute)}
 .acts{grid-column:1/-1;display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap}
 .note{font-size:13px;color:var(--mute);margin-top:10px}
 #status{font-size:13px;color:var(--mute)}
 .empty{padding:30px 0;color:var(--mute)}
 footer{font-size:13px;color:var(--mute)}
-@media(max-width:760px){.top{grid-template-columns:1fr}.fig+.fig{border-left:0;padding-left:0}.fig{border-bottom:1px solid var(--line)}}
+@media(max-width:1000px){.top{grid-template-columns:minmax(0,200px) minmax(0,1fr)}.co{grid-column:1/-1}}
+@media(max-width:560px){.top{grid-template-columns:1fr}.logo{max-width:180px;margin:0 auto}}
+@media(max-width:760px){.fig+.fig{border-left:0;padding-left:0}.fig{border-bottom:1px solid var(--line)}}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td.n{text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}.stack tfoot tr{border:0}.rowb{justify-content:flex-start}form.f{grid-template-columns:1fr}.cols em{font-size:11px}}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').tHead?.rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
@@ -96,6 +104,7 @@ footer{font-size:13px;color:var(--mute)}
 <body>
 <header class="band">
  <div class="wrap top">
+  <img class="logo" src="logo.webp" alt="Logotipo de Flamestrike: dos pergaminos dorados atados con lazo azul dentro de un anillo de luz naranja" width="260" height="260">
   <div>
    <p class="kick">Libro de cuentas · Flamestrike S.L. · <span id="status">Cargando datos…</span></p>
    <h1 id="head">Las cuentas de Flamestrike</h1>
@@ -110,6 +119,7 @@ footer{font-size:13px;color:var(--mute)}
   </dl>
  </div>
  <div class="wrap">
+  <div class="glowline"></div>
   <div class="figs" id="figs"></div>
   <div class="chart">
    <div class="cols" id="cols"></div>
