@@ -562,11 +562,18 @@ async function construirWidget() {
   // Cuántos partidos entran según el hueco real que queda (sin F1/MotoGP
   // caben más que con ellos), no un número fijo adivinado.
   const partidos = partidosProximos(futbol || {}, filasQueCaben(ALTO, numFilasMotor));
-  const escudos = cargarEscudosDesdeCache(partidos);
 
   // Margen corto para refrescar la caché de cara al próximo refresco; no
-  // cambia nada de lo que ya se ha calculado arriba.
+  // cambia nada de los datos (partidos, tiempo...) ya calculados arriba, pero
+  // SÍ puede ser la primera vez que se descarga y guarda en disco el escudo
+  // de un equipo que hasta ahora no había hecho falta (p.ej. un rival que
+  // aparece por primera vez en la lista de próximos partidos). Por eso los
+  // escudos se leen de la caché DESPUÉS de este margen, no antes: si se
+  // leyeran antes, ese escudo recién guardado en disco se perdería en este
+  // mismo refresco (solo se vería a partir del siguiente), que es justo el
+  // "a veces falta un escudo, normalmente en el último partido" que se veía.
   await conLimite(refrescarCacheEnSegundoPlano(partidos), 6000, null);
+  const escudos = cargarEscudosDesdeCache(partidos);
 
   const w = new ListWidget();
   w.backgroundGradient = fondoFotoHero();
