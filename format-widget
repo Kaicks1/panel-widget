@@ -158,6 +158,20 @@ function colorTiempo(codigo, esDeDia) {
   return esDeDia ? new Color("#F5A623") : new Color("#C7CBE0");
 }
 
+// Color de cada barra del gráfico de oleaje, según la altura de ola de ese
+// día: gris hasta 2m (mar tranquilo), verde hasta 4m, naranja hasta 6m y
+// rojo a partir de ahí (reutiliza DOWN, el mismo rojo de un marcador en vivo).
+const OLEAJE_GRIS = new Color("#9AA5B1");
+const OLEAJE_VERDE = new Color("#3DBD79");
+const OLEAJE_NARANJA = new Color("#E0943A");
+function colorOleaje(m) {
+  if (m == null) return new Color("#FFFFFF", 0.15); // sin dato ese día
+  if (m < 2) return OLEAJE_GRIS;
+  if (m < 4) return OLEAJE_VERDE;
+  if (m < 6) return OLEAJE_NARANJA;
+  return DOWN;
+}
+
 // Mismas siglas de 3 letras que usa el panel web para los escudos sintéticos.
 const EQUIPOS = [
   ["barcel","BAR"],["real madrid","RMA"],["osasuna","OSA"],
@@ -255,7 +269,7 @@ function agregarEscudo(contenedor, imagen, tam = 12) {
 function refrescarCacheEnSegundoPlano(partidos) {
   return Promise.all([
     getJSONSeguro("/api/tiempo"), getJSONSeguro("/api/futbol"), getJSONSeguro("/api/mundo"),
-    getJSONSeguro("/api/f1"), getJSONSeguro("/api/motogp"),
+    getJSONSeguro("/api/f1"), getJSONSeguro("/api/motogp"), getJSONSeguro("/api/oleaje"),
     cargarEscudos(partidos),
   ]);
 }
@@ -539,6 +553,7 @@ async function construirWidget() {
   const mundo = leerCache("/api/mundo");
   const f1 = leerCache("/api/f1");
   const motogp = leerCache("/api/motogp");
+  const oleaje = leerCache("/api/oleaje");
 
   const f1Info = proximaF1Info(f1);
   const motogpInfo = proximaMotoGPInfo(motogp);
@@ -619,6 +634,10 @@ async function construirWidget() {
   colDer.size = new Size(ANCHO_DER, ALTO);
   colDer.layoutVertically();
   colDer.setPadding(12, 0, 10, 12);
+  // Ancho real disponible dentro de colDer (ya descontado su propio padding
+  // izquierdo): tanto el panel de cristal como la fila de píldoras de abajo
+  // deben llenar justo este ancho para quedar alineados por los dos lados.
+  const ANCHO_CONTENIDO_DER = ANCHO_DER - 12;
 
   const PAD_GLASS = 10;
   const glass = colDer.addStack();
@@ -724,10 +743,51 @@ async function construirWidget() {
 
   colDer.addSpacer();
 
-  // --- Tiempo, en una píldora flotante a la derecha ---
+  // --- Fila de abajo: píldora de oleaje (si hay datos) + píldora del tiempo ---
+  const ALTO_PILL = 26; // mismo alto para las dos, para que sean "idénticas" de verdad
+  const GAP_PILLS = 6;
+  // Scriptable no deja medir cuánto va a ocupar la píldora del tiempo antes
+  // de construirla, así que se le da un ancho FIJO (no solo estimado) que
+  // cubre con margen hasta temperaturas de dos cifras positivas; la de
+  // oleaje se queda con el resto, de modo que entre las dos llenan siempre
+  // el mismo ancho que el panel de cristal de arriba. En el caso raro de
+  // temperaturas negativas de dos cifras en los tres valores a la vez, el
+  // texto de la píldora se encoge solo (minimumScaleFactor) en vez de
+  // desbordar el widget.
+  const ANCHO_PILL_TIEMPO = 116;
+
+  const datosOleaje = (oleaje && oleaje.dias) || [];
   const filaWx = colDer.addStack();
   filaWx.layoutHorizontally();
-  filaWx.addSpacer();
+  filaWx.centerAlignContent();
+  filaWx.spacing = GAP_PILLS;
+
+  if (datosOleaje.length) {
+    const anchoPillOleaje = ANCHO_CONTENIDO_DER - ANCHO_PILL_TIEMPO - GAP_PILLS;
+    const pillOle = filaWx.addStack();
+    pillOle.layoutHorizontally();
+    pillOle.bottomAlignContent();
+    pillOle.backgroundColor = new Color("#FFFFFF", 0.14);
+    pillOle.cornerRadius = 15;
+    pillOle.setPadding(4, 9, 4, 9);
+    pillOle.size = new Size(anchoPillOleaje, ALTO_PILL);
+
+    const OLEAJE_MAX_M = 8; // techo fijo de referencia; así una barra significa lo mismo cada día, no se reescala al máximo de la quincena
+    const OLEAJE_BAR_MAX_H = 16;
+    const GAP_BARRA = 1;
+    const n = datosOleaje.length;
+    const anchoBarras = anchoPillOleaje - 9 * 2;
+    const anchoBarra = Math.max(1, (anchoBarras - (n - 1) * GAP_BARRA) / n);
+    datosOleaje.forEach((d, i) => {
+      if (i > 0) pillOle.addSpacer(GAP_BARRA);
+      const alto = d.altura == null ? 2 : Math.max(2, Math.round(Math.min(d.altura, OLEAJE_MAX_M) / OLEAJE_MAX_M * OLEAJE_BAR_MAX_H));
+      const barra = pillOle.addStack();
+      barra.size = new Size(anchoBarra, alto);
+      barra.backgroundColor = colorOleaje(d.altura);
+    });
+  }
+
+  // --- Tiempo, en una píldora idéntica a la de oleaje ---
   const pill = filaWx.addStack();
   pill.layoutHorizontally();
   pill.centerAlignContent();
@@ -735,6 +795,7 @@ async function construirWidget() {
   pill.cornerRadius = 15;
   pill.setPadding(4, 9, 4, 9);
   pill.spacing = 5;
+  pill.size = new Size(ANCHO_PILL_TIEMPO, ALTO_PILL);
   if (tiempo && tiempo.actual) {
     const ic = pill.addImage(SFSymbol.named(simboloTiempo(tiempo.actual.codigo, tiempo.actual.esDeDia)).image);
     ic.imageSize = new Size(14, 14);
@@ -742,9 +803,13 @@ async function construirWidget() {
     const t = pill.addText(`${Math.round(tiempo.actual.temp)}°`);
     t.font = Font.boldSystemFont(15);
     t.textColor = Color.white();
+    t.lineLimit = 1;
+    t.minimumScaleFactor = 0.7;
     const r = pill.addText(`${Math.round(tiempo.actual.min)}°/${Math.round(tiempo.actual.max)}°`);
     r.font = Font.semiboldSystemFont(10.5);
     r.textColor = new Color("#FFFFFF", 0.75);
+    r.lineLimit = 1;
+    r.minimumScaleFactor = 0.65;
   } else {
     const t = pill.addText("Tiempo no disponible");
     t.font = Font.systemFont(10);

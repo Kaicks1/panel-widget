@@ -4,7 +4,7 @@
 // con caché en memoria para que la página llegue ya rellena.
 
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1";
-const TTL = { pais:300, mundo:300, marca:300, navarra:300, plan:1800, tenis:300, tiempo:600, btc:60, indexa:1800, futbol:300, f1:3600, motogp:3600 }; // segundos
+const TTL = { pais:300, mundo:300, marca:300, navarra:300, plan:1800, tenis:300, tiempo:600, btc:60, indexa:1800, futbol:300, f1:3600, motogp:3600, oleaje:3600 }; // segundos
 const MEM = new Map();
 const DAY = 864e5;
 
@@ -250,6 +250,21 @@ async function oleajeSanSebastian(){
       return { fecha, altura: alturas[i]!=null ? Math.round(alturas[i]*10)/10 : null, pleamar: mejorIdx>=0 ? horasISO[mejorIdx].slice(11,16) : null };
     });
   }catch(e){ return []; }
+}
+// Misma playa, pero a 15 días para la pastilla de barras del widget (no hace
+// falta la pleamar aquí, solo la altura por día). El modelo por defecto de
+// Open-Meteo ("best_match") solo predice oleaje fiable unos 9 días; para
+// llegar a los 15 que pide el widget hace falta pedir explícitamente el
+// modelo de oleaje de ECMWF (ecmwf_wam025), que sí cubre ese rango.
+async function oleajeQuincena(){
+  const j = await get("https://marine-api.open-meteo.com/v1/marine?latitude=43.3183&longitude=-1.9812&daily=wave_height_max&timezone=Europe%2FMadrid&forecast_days=16&models=ecmwf_wam025");
+  const dias = (j.daily && j.daily.time) || [];
+  const alturas = (j.daily && j.daily.wave_height_max) || [];
+  const quincena = dias
+    .map((fecha,i)=>({ fecha, altura: alturas[i]!=null ? Math.round(alturas[i]*10)/10 : null }))
+    .filter(d=>d.altura!=null)
+    .slice(0,15);
+  return { dias: quincena, fuente: "Open-Meteo (ECMWF WAM)" };
 }
 async function tiempo(){
   const j = await get("https://api.open-meteo.com/v1/forecast?latitude=42.8125&longitude=-1.6458&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,is_day&hourly=temperature_2m,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Europe%2FMadrid&forecast_days=9");
@@ -847,7 +862,7 @@ const SOURCES = {
   navarra: () => scrapeNavarra()
             .catch(()=>rss(["https://www.diariodenavarra.es/rss/","https://www.diariodenavarra.es/rss/portada.xml","https://www.diariodenavarra.es/feed/"], 36))
             .catch(()=>googleNews("diariodenavarra.es", 72)),
-  tiempo, btc, plan, futbol, tenis, f1, motogp
+  tiempo, btc, plan, futbol, tenis, f1, motogp, oleaje: oleajeQuincena
 };
 
 /* ---------- Caché: sirve al instante y refresca en segundo plano ---------- */
