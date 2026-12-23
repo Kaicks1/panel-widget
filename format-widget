@@ -171,6 +171,46 @@ function colorOleaje(m) {
   if (m < 6) return OLEAJE_NARANJA;
   return DOWN;
 }
+const OLEAJE_MAX_M = 8; // techo fijo de referencia; así una barra significa lo mismo cada día, no se reescala al máximo de la quincena
+
+// Dibuja el gráfico de barras de oleaje como una sola imagen, en vez de una
+// fila de WidgetStack: así la etiqueta "En X días"/"Hoy" sobre la barra más
+// alta se puede colocar en su sitio exacto (incluso si cae fuera de su barra)
+// sin que empuje ni mueva ninguna barra ni ningún otro elemento del widget.
+function imagenOleaje(dias, anchoPt, altoBarrasPt, altoLabelPt) {
+  const n = dias.length;
+  const gap = 1;
+  const anchoBarra = Math.max(1, (anchoPt - (n - 1) * gap) / n);
+  const altoTotal = altoBarrasPt + altoLabelPt;
+
+  let idxMax = -1, maxVal = -Infinity;
+  dias.forEach((d, i) => { if (d.altura != null && d.altura > maxVal) { maxVal = d.altura; idxMax = i; } });
+
+  const dc = new DrawContext();
+  dc.size = new Size(anchoPt, altoTotal);
+  dc.opaque = false;
+  dc.respectScreenScale = true;
+
+  dias.forEach((d, i) => {
+    const x = i * (anchoBarra + gap);
+    const h = d.altura == null ? 2 : Math.max(2, Math.round(Math.min(d.altura, OLEAJE_MAX_M) / OLEAJE_MAX_M * altoBarrasPt));
+    dc.setFillColor(colorOleaje(d.altura));
+    dc.fillRect(new Rect(x, altoTotal - h, anchoBarra, h));
+  });
+
+  if (idxMax >= 0) {
+    const texto = idxMax === 0 ? "Hoy" : `En ${idxMax} día${idxMax === 1 ? "" : "s"}`;
+    const anchoEtiqueta = Math.min(anchoPt, 44);
+    const xCentro = idxMax * (anchoBarra + gap) + anchoBarra / 2;
+    const xEtiqueta = Math.max(0, Math.min(anchoPt - anchoEtiqueta, xCentro - anchoEtiqueta / 2));
+    dc.setFont(Font.semiboldSystemFont(5.5));
+    dc.setTextColor(new Color("#FFFFFF", 0.85));
+    dc.setTextAlignedCenter();
+    dc.drawTextInRect(texto, new Rect(xEtiqueta, 0, anchoEtiqueta, altoLabelPt));
+  }
+
+  return dc.getImage();
+}
 
 // Mismas siglas de 3 letras que usa el panel web para los escudos sintéticos.
 const EQUIPOS = [
@@ -765,26 +805,19 @@ async function construirWidget() {
   if (datosOleaje.length) {
     const anchoPillOleaje = ANCHO_CONTENIDO_DER - ANCHO_PILL_TIEMPO - GAP_PILLS;
     const pillOle = filaWx.addStack();
-    pillOle.layoutHorizontally();
-    pillOle.bottomAlignContent();
     pillOle.backgroundColor = new Color("#FFFFFF", 0.14);
     pillOle.cornerRadius = 15;
     pillOle.setPadding(4, 9, 4, 9);
     pillOle.size = new Size(anchoPillOleaje, ALTO_PILL);
 
-    const OLEAJE_MAX_M = 8; // techo fijo de referencia; así una barra significa lo mismo cada día, no se reescala al máximo de la quincena
-    const OLEAJE_BAR_MAX_H = 16;
-    const GAP_BARRA = 1;
-    const n = datosOleaje.length;
-    const anchoBarras = anchoPillOleaje - 9 * 2;
-    const anchoBarra = Math.max(1, (anchoBarras - (n - 1) * GAP_BARRA) / n);
-    datosOleaje.forEach((d, i) => {
-      if (i > 0) pillOle.addSpacer(GAP_BARRA);
-      const alto = d.altura == null ? 2 : Math.max(2, Math.round(Math.min(d.altura, OLEAJE_MAX_M) / OLEAJE_MAX_M * OLEAJE_BAR_MAX_H));
-      const barra = pillOle.addStack();
-      barra.size = new Size(anchoBarra, alto);
-      barra.backgroundColor = colorOleaje(d.altura);
-    });
+    // Dentro del mismo hueco de siempre (26 - 4 - 4 = 18pt) se reserva una
+    // franja muy pequeña arriba para la etiqueta "En X días"/"Hoy": así la
+    // píldora entera sigue midiendo lo mismo y no mueve nada a su alrededor.
+    const ALTO_LABEL_OLEAJE = 7;
+    const altoBarras = ALTO_PILL - 4 - 4 - ALTO_LABEL_OLEAJE;
+    const anchoInteriorOle = anchoPillOleaje - 9 * 2;
+    const img = pillOle.addImage(imagenOleaje(datosOleaje, anchoInteriorOle, altoBarras, ALTO_LABEL_OLEAJE));
+    img.imageSize = new Size(anchoInteriorOle, altoBarras + ALTO_LABEL_OLEAJE);
   }
 
   // --- Tiempo, en una píldora idéntica a la de oleaje ---
