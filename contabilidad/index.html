@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Cuentas Flamestrike</title>
 <meta name="claude:search" content="Libro de cuentas de una sociedad limitada: registro de gastos e ingresos con IVA, conversión de dólares a euros, suscripciones recurrentes cuyos cargos se crean solos en cada renovación, con opción de darlas de baja. Muestra resultado, gasto mensual, gráficas por mes, categoría y proveedor, y una tabla editable con filtros y exportación CSV. Identidad corporativa oscura: fondo casi negro, resplandor naranja, dorado y azul real, con el logotipo de pergaminos en la cabecera.">
 <link rel="icon" href="emblem.webp">
@@ -27,7 +27,7 @@ p{margin:0}
 .lede b{color:var(--claret)}
 header{background:radial-gradient(ellipse 60% 70% at 18% 30%,#ff7a0018,transparent 70%),#01010e}
 .top{display:grid;grid-template-columns:minmax(0,260px) minmax(0,1.3fr) minmax(0,1fr);gap:clamp(20px,3.5vw,44px);align-items:center}
-.logo{width:100%;max-width:260px;aspect-ratio:1;display:block;-webkit-mask-image:radial-gradient(circle,#000 70%,transparent 88%);mask-image:radial-gradient(circle,#000 70%,transparent 88%)}
+.logo{width:100%;max-width:260px;height:auto;aspect-ratio:1;object-fit:contain;justify-self:center;display:block;-webkit-mask-image:radial-gradient(circle,#000 70%,transparent 88%);mask-image:radial-gradient(circle,#000 70%,transparent 88%)}
 .glowline{height:2px;margin:26px 0 0;background:linear-gradient(90deg,transparent,#ff8a1f 30%,#ffd29a 50%,#ff8a1f 70%,transparent);box-shadow:0 0 14px #ff8a1f88}
 .alt{background:#07071a}
 .co{border-top:2px solid var(--gold);padding-top:10px;font-size:14px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 14px}
@@ -94,31 +94,115 @@ form.f input,form.f select{width:100%;background:var(--bg)}
 #status{font-size:13px;color:var(--mute)}
 .empty{padding:30px 0;color:var(--mute)}
 footer{font-size:13px;color:var(--mute)}
-@media(max-width:1000px){.top{grid-template-columns:minmax(0,200px) minmax(0,1fr)}.co{grid-column:1/-1}}
-@media(max-width:560px){.top{grid-template-columns:1fr}.logo{max-width:180px;margin:0 auto}}
-@media(max-width:760px){.fig+.fig{border-left:0;padding-left:0}.fig{border-bottom:1px solid var(--line)}}
-@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td.n{text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}.stack tfoot tr{border:0}.rowb{justify-content:flex-start}form.f{grid-template-columns:1fr}.cols em{font-size:11px}}
+#tabs{display:none}
+.cx{all:unset;font-weight:700;cursor:pointer}
+.cx:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+.cod summary{display:none}
+.exp{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+#more{margin-top:12px}
+.pv{display:none}
+@media(max-width:1000px){
+.cod{grid-column:1/-1}
+body{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+.band{padding-block:16px}
+h2{font-size:20px;margin-bottom:10px}
+.top{grid-template-columns:64px minmax(0,1fr);gap:4px 14px}
+.logo{max-width:64px}
+h1{font-size:21px;margin:2px 0 0}
+.kick{font-size:13px;line-height:1.35}.lede,.kname{display:none}
+.glowline{margin-top:12px}
+.cod{border-top:1px solid var(--line)}
+.cod summary{display:block;min-height:44px;line-height:44px;font-size:14px;font-weight:600;color:var(--gold);cursor:pointer}
+.cod summary::after{content:" +"}.cod[open] summary::after{content:" −"}
+.co{border-top:0;padding:0 0 12px}
+.figs{grid-template-columns:1fr 1fr}
+.fig{padding:10px 0;border-bottom:1px solid var(--line)}
+.fig+.fig{border-left:0;padding-left:0}
+.fig strong{font-size:22px}
+.fig:first-child{grid-column:1/-1}.fig:first-child strong{font-size:32px}
+.chart{margin-top:10px}.cols{height:150px;gap:6px}.mlab{gap:6px;font-size:12px}
+.cols em{font-size:11px}
+.key{align-items:center}
+/* una pestaña cada vez */
+body:not([data-tab=resumen]) h1{display:none}
+body:not([data-tab=resumen]) .top{grid-template-columns:40px minmax(0,1fr)}
+body:not([data-tab=resumen]) header{padding-block:8px}
+body:not([data-tab=resumen]) .band:not(header){padding-top:8px}
+body:not([data-tab=resumen]) .sum,body:not([data-tab=resumen]) .cod,
+body:not([data-tab=suscripciones]) #suscripciones,body:not([data-tab=analisis]) #analisis,
+body:not([data-tab=movimientos]) #movimientos,body:not([data-tab=movimientos]) footer{display:none}
+.alt{background:none}.alt input,.alt select{background:var(--card)}
+#tabs{display:grid;grid-template-columns:repeat(5,1fr);align-items:center;position:fixed;inset:auto 0 0;z-index:5;background:#07071a;border-top:1px solid var(--line);padding:4px 4px calc(4px + env(safe-area-inset-bottom))}
+#tabs button{border:0;padding:0;min-height:56px;display:grid;justify-items:center;align-content:center;gap:3px;font-size:12px;font-weight:600;color:var(--mute);border-radius:8px}
+#tabs svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+#tabs [aria-current=page]{color:var(--claret)}
+#tabs .add{width:52px;min-height:52px;border-radius:50%;justify-self:center;color:#1a0b00}
+/* suscripciones en filas */
+.subs{display:block}
+.sub{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 12px;align-items:center;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;padding:10px 0}
+.sub h3{margin:0}.sub strong{font-size:16px;text-align:right}
+.sub p{font-size:13px;line-height:1.4;grid-column:1}
+.sub p:last-child{grid-column:2;text-align:right;grid-row:2/span 2}
+.lg{display:none}
+.sub button{margin:0;min-height:44px;padding:0 10px;font-size:13px}
+.proj{margin-top:14px;font-size:14px}
+/* análisis */
+.grid2{gap:22px}#analisis .grid2+.grid2{margin-top:22px!important}
+.bars div{padding:3px 0}.bars i{height:10px}
+/* movimientos en dos líneas, detalle al tocar */
+.tools{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:6px}
+.tools button{display:none}.tools input{grid-column:1/-1}.tools select{width:100%}
+.scroll{overflow:visible}
+table,tbody,tfoot{display:block}thead{display:none}
+.stack tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 12px;padding:9px 0;border-bottom:1px solid var(--line)}
+.stack tbody tr{cursor:pointer}
+.stack td{display:none;border:0;padding:0}
+.stack td:nth-child(2){display:block;order:1}
+.stack td:nth-child(7){display:block;order:2}
+.stack td:nth-child(1){display:block;order:3;font-size:13px;color:var(--mute)}
+.stack td.fx{display:block;order:4;font-size:13px;color:var(--mute)}.stack td.fx small{display:none}
+.stack td:nth-child(2) small{display:none}.pv{display:inline}
+.cx{display:block;line-height:1.35}
+.stack tr.on td:nth-child(2) small{display:block}.stack tr.on .pv{display:none}
+.stack tr.on td:nth-child(n+3):nth-child(-n+6){display:flex;justify-content:space-between;grid-column:1/-1;order:5;font-size:14px;padding:4px 0;color:var(--ink)}
+.stack tr.on td:nth-child(n+3):nth-child(-n+6)::before{content:attr(data-l);color:var(--mute)}
+.stack tr.on td:nth-child(3){margin-top:6px}
+.stack tr.on td:nth-child(8){display:block;grid-column:1/-1;order:6;padding-top:6px}
+.rowb button{flex:1;min-height:44px}
+.stack td.empty{display:block;grid-column:1/-1;padding:24px 0}
+.stack tfoot tr{border-bottom:0;border-top:2px solid var(--gold)}
+.stack tfoot td:nth-child(1){display:none}
+#more{width:100%}.exp button{flex:1}
+@media(max-width:360px){#tabs button{font-size:10.5px}}
+/* formulario */
+dialog{width:100vw;max-width:100vw;max-height:100dvh;margin:auto 0 0;border-radius:14px 14px 0 0}
+form.f{padding:16px 16px 0;gap:10px 12px}
+form.f label{align-content:end;font-size:13px}
+form.f input[type=date]{-webkit-appearance:none;appearance:none}
+.acts{position:sticky;bottom:0;background:var(--card);padding:10px 0 calc(12px + env(safe-area-inset-bottom))}.acts button{flex:1}
+@media(min-width:600px){.figs{grid-template-columns:repeat(4,1fr)}.cols{height:220px}form.f{padding-inline:28px}dialog{width:640px;margin:auto;border-radius:14px}}
+}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').tHead?.rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
-<body>
+<body data-tab="resumen">
 <header class="band">
  <div class="wrap top">
   <img class="logo" src="logo.webp" alt="Logotipo de Flamestrike: dos pergaminos dorados atados con lazo azul dentro de un anillo de luz naranja" width="260" height="260">
   <div>
-   <p class="kick">Libro de cuentas · Flamestrike S.L. · <span id="status">Cargando datos…</span></p>
+   <p class="kick"><span class="kname">Libro de cuentas · Flamestrike S.L. · </span><span id="status">Cargando datos…</span></p>
    <h1 id="head">Las cuentas de Flamestrike</h1>
    <p class="lede" id="lede">Gastos, cobros, IVA y suscripciones de la sociedad en un solo sitio.</p>
   </div>
-  <dl class="co">
+  <details class="cod" id="cod" open><summary>Datos de la empresa</summary><dl class="co">
    <dt>Razón social</dt><dd>FLAMESTRIKE S.L.</dd>
    <dt>NIF</dt><dd>B71569966 (definitivo, 20/11/2026)</dd>
    <dt>Domicilio</dt><dd>Av. Carlos III el Noble 9, 2º izda. · 31002 Pamplona</dd>
    <dt>IAE</dt><dd>Epígrafe 184500 · alta 24/11/2026</dd>
    <dt>DUNS</dt><dd>349761181</dd>
-  </dl>
+  </dl></details>
  </div>
- <div class="wrap">
+ <div class="wrap sum">
   <div class="glowline"></div>
   <div class="figs" id="figs"></div>
   <div class="chart">
@@ -157,18 +241,29 @@ footer{font-size:13px;color:var(--mute)}
    <input id="q" type="search" placeholder="Buscar concepto, proveedor, factura" aria-label="Buscar">
    <select id="fType" aria-label="Tipo"><option value="">Todo</option><option value="gasto">Gastos</option><option value="ingreso">Cobros</option></select>
    <select id="fCat" aria-label="Categoría"><option value="">Todas las categorías</option></select>
-   <button id="csv" type="button">Exportar CSV</button>
-   <button id="copy" type="button">Copiar CSV</button>
   </div>
   <div class="scroll"><table class="stack" id="tbl">
    <thead><tr><th>Fecha</th><th>Concepto</th><th>Categoría</th><th class="n">Original</th><th class="n">Base €</th><th class="n">IVA €</th><th class="n">Total €</th><th></th></tr></thead>
    <tbody id="rows"></tbody><tfoot id="foot"></tfoot>
   </table></div>
+  <button id="more" type="button" hidden></button>
+  <div class="exp">
+   <button id="csv" type="button">Exportar CSV</button>
+   <button id="copy" type="button">Copiar CSV</button>
+  </div>
   <p class="note" id="fxnote"></p>
  </div>
 </section>
 
 <footer class="band"><div class="wrap">Importes en dólares convertidos a euros con el tipo guardado en cada movimiento; editad el movimiento para poner el tipo real del cargo en tarjeta.</div></footer>
+
+<nav id="tabs" aria-label="Secciones">
+ <button type="button" data-t="resumen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9H4z"/></svg>Resumen</button>
+ <button type="button" data-t="movimientos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Movimientos</button>
+ <button type="button" class="pri add" id="addM" aria-label="Añadir movimiento"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+ <button type="button" data-t="suscripciones"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14 4l2-2M20 20v-5h-5"/></svg>Suscrip.</button>
+ <button type="button" data-t="analisis"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-7M12 20V4M19 20v-11"/></svg>Análisis</button>
+</nav>
 
 <dialog id="dlg">
  <form class="f" id="frm" method="dialog">
@@ -286,7 +381,7 @@ async function setBaja(key){
 }
 function subsRender(s){
  const soon=fd(new Date(Date.now()+864e6));
- $('subs').innerHTML=s.length?s.map(x=>`<div class="sub"><h3>${esc(x.m.provider||x.m.concept)}</h3><strong>${eur(x.t)}<small class="kick"> / ${x.m.recurrence==='anual'?'año':'mes'}</small></strong><p>${esc(x.m.concept)}${x.m.currency!=='EUR'?` · ${money(x.m.base+x.m.vat,x.m.currency)}`:''}</p><p class="${x.next<=soon?'soon':''}">Próximo cargo automático: ${nice(x.next)}</p><p><button type="button" class="bj" data-k="${esc(x.key)}">Dar de baja</button></p></div>`).join(''):'<p class="empty">Sin suscripciones registradas.</p>';
+ $('subs').innerHTML=s.length?s.map(x=>`<div class="sub"><h3>${esc(x.m.provider||x.m.concept)}</h3><strong>${eur(x.t)}<small class="kick"> / ${x.m.recurrence==='anual'?'año':'mes'}</small></strong><p>${esc(x.m.concept)}${x.m.currency!=='EUR'?` · ${money(x.m.base+x.m.vat,x.m.currency)}`:''}</p><p class="${x.next<=soon?'soon':''}">Próximo cargo<span class="lg"> automático</span>: ${nice(x.next)}</p><p><button type="button" class="bj" data-k="${esc(x.key)}">Dar de baja</button></p></div>`).join(''):'<p class="empty">Sin suscripciones registradas.</p>';
  const y=s.reduce((a,x)=>a+x.month*12,0);
  $('proj').innerHTML=s.length?`Previsión de los próximos 12 meses con lo contratado hoy: <b>${eur(y)}</b> en suscripciones. Los cargos se añaden solos al llegar cada fecha de renovación.`:'';
  const off=series().filter(x=>x.baja);
@@ -307,13 +402,16 @@ function visible(){
  const q=$('q').value.toLowerCase(), t=$('fType').value, c=$('fCat').value;
  return sel().filter(m=>(!t||m.type===t)&&(!c||m.category===c)&&(!q||[m.concept,m.provider,m.invoice,m.notes,m.category].join(' ').toLowerCase().includes(q))).sort((a,b)=>b.date.localeCompare(a.date));
 }
+const mq=matchMedia('(max-width:1000px)');let all=false,openId=null;
 function table(){
  const v=visible();
- $('rows').innerHTML=v.length?v.map(m=>{const s=m.type==='gasto'?'−':'+';return `<tr>
-  <td>${nice(m.date)}</td>
-  <td><b>${esc(m.concept)}</b><small>${esc(m.provider||'')}${m.invoice?' · Fra. '+esc(m.invoice):''}${m.recurrence!=='unico'?' · '+esc(m.recurrence):''}${m.auto?' · automático':''}</small></td>
+ const lim=all?v.length:mq.matches?10:25;
+ $('more').hidden=v.length<=lim;$('more').textContent=`Ver los ${v.length} movimientos`;
+ $('rows').innerHTML=v.length?v.slice(0,lim).map(m=>{const s=m.type==='gasto'?'−':'+';return `<tr data-r="${esc(m.id)}" class="${m.id===openId?'on':''}">
+  <td>${nice(m.date)}<span class="pv">${m.provider?' · '+esc(m.provider):''}</span></td>
+  <td><button type="button" class="cx" aria-expanded="${m.id===openId}">${esc(m.concept)}</button><small>${esc(m.provider||'')}${m.invoice?' · Fra. '+esc(m.invoice):''}${m.recurrence!=='unico'?' · '+esc(m.recurrence):''}${m.auto?' · automático':''}</small></td>
   <td><span class="tag">${esc(m.category)}</span></td>
-  <td class="n">${money(m.base+m.vat,m.currency)}${m.currency!=='EUR'?`<small>× ${esc(m.rate)}</small>`:''}</td>
+  <td class="n ${m.currency!=='EUR'?'fx':''}">${money(m.base+m.vat,m.currency)}${m.currency!=='EUR'?`<small>× ${esc(m.rate)}</small>`:''}</td>
   <td class="n">${eur(baseE(m))}</td><td class="n">${eur(vatE(m))}</td>
   <td class="n ${m.type==='gasto'?'neg':'pos'}"><b>${s}${eur(tot(m))}</b></td>
   <td><div class="rowb"><button type="button" data-e="${esc(m.id)}">Editar</button><button type="button" data-d="${esc(m.id)}">Borrar</button></div></td></tr>`}).join(''):`<tr><td colspan="8" class="empty">${items.length?'Ningún movimiento coincide con el filtro.':'Sin movimientos todavía.'}</td></tr>`;
@@ -368,7 +466,18 @@ $('frm').addEventListener('submit',async e=>{
 });
 $('addG').addEventListener('click',()=>open('gasto'));
 $('addC').addEventListener('click',()=>open('ingreso'));
+function tab(t){document.body.dataset.tab=t;document.querySelectorAll('#tabs [data-t]').forEach(b=>b.dataset.t===t?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));scrollTo(0,0)}
+$('tabs').addEventListener('click',e=>{const b=e.target.closest('[data-t]');if(b)tab(b.dataset.t)});
+$('addM').addEventListener('click',()=>open('gasto'));
+$('more').addEventListener('click',()=>{all=true;table()});
+const fit=()=>{$('cod').open=!mq.matches;table()};
+mq.addEventListener('change',fit);tab('resumen');
 $('rows').addEventListener('click',async e=>{
+ const tr=e.target.closest('[data-r]');
+ if(tr&&!e.target.closest('.rowb')){
+  if(mq.matches){openId=openId===tr.dataset.r?null:tr.dataset.r;$('rows').querySelectorAll('tr').forEach(x=>{const on=x.dataset.r===openId;x.classList.toggle('on',on);x.querySelector('.cx')?.setAttribute('aria-expanded',on)})}
+  else if(e.target.closest('.cx')){const m=items.find(x=>x.id===tr.dataset.r);if(m)open(m.type,m)}
+  return}
  const ed=e.target.closest('[data-e]'),dl=e.target.closest('[data-d]');
  if(ed){const m=items.find(x=>x.id===ed.dataset.e);if(m)open(m.type,m)}
  if(dl){if(dl.dataset.sure){try{await delItem(dl.dataset.d)}catch(err){dl.textContent='Error'}}else{dl.dataset.sure=1;dl.textContent='¿Seguro?';setTimeout(()=>{if(dl.isConnected){delete dl.dataset.sure;dl.textContent='Borrar'}},3000)}}
@@ -396,7 +505,7 @@ $('csv').addEventListener('click',async()=>{
 });
 addEventListener('claude:export',e=>e.detail.setRows('#tbl',visible().map(m=>({Fecha:m.date,Tipo:m.type,Concepto:m.concept,Proveedor:m.provider,Categoría:m.category,Factura:m.invoice,Original:money(m.base+m.vat,m.currency),'Total €':eur(tot(m))}))));
 
-render();
+render();fit();
 
 // boot
 (async()=>{
