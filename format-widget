@@ -75,11 +75,11 @@ function leerCache(path) {
 // que el widget entero se quede colgado hasta que Scriptable lo mate con
 // "Received timeout when running script.". Scriptable no tiene setTimeout
 // (no es un navegador ni Node): el temporizador se hace con su propia clase
-// Timer, en segundos.
+// Timer, que cuenta en MILISEGUNDOS.
 function conLimite(promesa, ms, porDefecto) {
   return new Promise((resolve) => {
     let listo = false;
-    Timer.schedule(ms / 1000, false, () => {
+    Timer.schedule(ms, false, () => {
       if (!listo) { listo = true; resolve(porDefecto); }
     });
     promesa.then(
@@ -104,7 +104,7 @@ async function getJSONSeguro(path) {
       return anterior;
     }
   })();
-  return conLimite(intento, 3500, anterior);
+  return conLimite(intento, 5000, anterior);
 }
 
 function eur(v, d = 0) {
@@ -171,6 +171,12 @@ function colorOleaje(m) {
   if (m < 6) return OLEAJE_NARANJA;
   return DOWN;
 }
+// Días que faltan desde hoy (hora de Madrid) hasta una fecha "AAAA-MM-DD".
+function diasHasta(fecha) {
+  const [d, m, a] = new Date().toLocaleDateString("es-ES", { timeZone: TZ }).split("/").map(Number);
+  const [fa, fm, fd] = fecha.split("-").map(Number);
+  return Math.round((Date.UTC(fa, fm - 1, fd) - Date.UTC(a, m - 1, d)) / 864e5);
+}
 const OLEAJE_MAX_M = 8; // techo fijo de referencia; así una barra significa lo mismo cada día, no se reescala al máximo de la quincena
 
 // Dibuja el gráfico de barras de oleaje como una sola imagen, en vez de una
@@ -199,7 +205,8 @@ function imagenOleaje(dias, anchoPt, altoBarrasPt, altoLabelPt) {
   });
 
   if (idxMax >= 0) {
-    const texto = idxMax === 0 ? "Hoy" : `En ${idxMax} día${idxMax === 1 ? "" : "s"}`;
+    const faltan = diasHasta(dias[idxMax].fecha);
+    const texto = faltan === 0 ? "Hoy" : `En ${faltan} día${faltan === 1 ? "" : "s"}`;
     const anchoEtiqueta = Math.min(anchoPt, 44);
     const xCentro = idxMax * (anchoBarra + gap) + anchoBarra / 2;
     const xEtiqueta = Math.max(0, Math.min(anchoPt - anchoEtiqueta, xCentro - anchoEtiqueta / 2));
@@ -299,18 +306,13 @@ function agregarEscudo(contenedor, imagen, tam = 12) {
   icono.cornerRadius = 2;
 }
 
-// Dispara en paralelo, sin condicionar nada de lo ya construido, el refresco
-// de los datos y los escudos en caché. El plan de red en el móvil puede
-// tardar 10-15s SOLO en despertar la conexión si llevaba un rato sin usarse
-// (DNS + TLS en frío), algo que ningún tope de milisegundos razonable puede
-// evitar; por eso el widget nunca espera a esto para decidir qué mostrar,
-// solo le deja un margen acotado por si la conexión ya estaba caliente y da
-// tiempo a guardar algo nuevo de cara al siguiente refresco.
-function refrescarCacheEnSegundoPlano(partidos) {
+// Descarga en paralelo todos los datos del widget y los guarda en caché. Cada
+// petición tiene su propio tope (ver getJSONSeguro): la que no llegue a
+// tiempo deja en disco el último dato bueno.
+function refrescarDatos() {
   return Promise.all([
     getJSONSeguro("/api/tiempo"), getJSONSeguro("/api/futbol"), getJSONSeguro("/api/mundo"),
     getJSONSeguro("/api/f1"), getJSONSeguro("/api/motogp"), getJSONSeguro("/api/oleaje"),
-    cargarEscudos(partidos),
   ]);
 }
 
@@ -584,10 +586,9 @@ function filasQueCaben(alto, numFilasMotor) {
 }
 
 async function construirWidget() {
-  // Se construye siempre con lo último guardado en disco, al instante y sin
-  // esperar nada a la red (ver refrescarCacheEnSegundoPlano): así el diseño
-  // enriquecido sale siempre, en vez de arriesgarse a caer al simplificado
-  // cada vez que la conexión esté "fría".
+  // Primero se refresca (con tope de tiempo) y después se lee de disco: así
+  // se pinta lo recién descargado y, si la red falla, el último dato bueno.
+  await conLimite(refrescarDatos(), 5500, null);
   const tiempo = leerCache("/api/tiempo");
   const futbol = leerCache("/api/futbol");
   const mundo = leerCache("/api/mundo");
@@ -618,16 +619,9 @@ async function construirWidget() {
   // caben más que con ellos), no un número fijo adivinado.
   const partidos = partidosProximos(futbol || {}, filasQueCaben(ALTO, numFilasMotor));
 
-  // Margen corto para refrescar la caché de cara al próximo refresco; no
-  // cambia nada de los datos (partidos, tiempo...) ya calculados arriba, pero
-  // SÍ puede ser la primera vez que se descarga y guarda en disco el escudo
-  // de un equipo que hasta ahora no había hecho falta (p.ej. un rival que
-  // aparece por primera vez en la lista de próximos partidos). Por eso los
-  // escudos se leen de la caché DESPUÉS de este margen, no antes: si se
-  // leyeran antes, ese escudo recién guardado en disco se perdería en este
-  // mismo refresco (solo se vería a partir del siguiente), que es justo el
-  // "a veces falta un escudo, normalmente en el último partido" que se veía.
-  await conLimite(refrescarCacheEnSegundoPlano(partidos), 6000, null);
+  // Los escudos se leen de disco DESPUÉS de descargarlos: si no, el de un
+  // rival nuevo no se vería hasta el siguiente refresco.
+  await conLimite(cargarEscudos(partidos), 3000, null);
   const escudos = cargarEscudosDesdeCache(partidos);
 
   const w = new ListWidget();
@@ -796,7 +790,8 @@ async function construirWidget() {
   // desbordar el widget.
   const ANCHO_PILL_TIEMPO = 116;
 
-  const datosOleaje = (oleaje && oleaje.dias) || [];
+  // Si la caché es de otro día, los días ya pasados se descartan.
+  const datosOleaje = ((oleaje && oleaje.dias) || []).filter(d => diasHasta(d.fecha) >= 0);
   const filaWx = colDer.addStack();
   filaWx.layoutHorizontally();
   filaWx.centerAlignContent();
@@ -858,12 +853,9 @@ async function construirWidget() {
 // Dos columnas: tiempo de Pamplona a la izquierda (icono, temperatura grande,
 // máx/mín pequeña debajo) y, a la derecha, solo los partidos de HOY.
 async function construirWidgetBloqueo() {
+  await conLimite(Promise.all([getJSONSeguro("/api/tiempo"), getJSONSeguro("/api/futbol")]), 5500, null);
   const tiempo = leerCache("/api/tiempo");
   const futbol = leerCache("/api/futbol");
-
-  // Margen corto para refrescar la caché de cara al próximo refresco; no
-  // cambia nada de lo que ya se ha leído arriba.
-  await conLimite(Promise.all([getJSONSeguro("/api/tiempo"), getJSONSeguro("/api/futbol")]), 4000, null);
 
   // Partidos de hoy: finalizados, en juego, o programados para hoy pero que
   // aún no han empezado (esos se muestran con su hora en vez de marcador).
@@ -1090,12 +1082,9 @@ async function errorWidget(e) {
 
 const esBloqueo = typeof config.widgetFamily === "string" && config.widgetFamily.startsWith("accessory");
 
-// Red de seguridad final: construirWidget()/construirWidgetBloqueo() ya
-// pintan siempre con lo que haya en caché, sin esperar a la red, y el
-// refresco de fondo que intentan tiene su propio margen acotado (ver
-// refrescarCacheEnSegundoPlano). Así el conjunto nunca debería tardar más
-// que ese margen, pero por si algo se escapara igualmente nos quedamos
-// colgados, este límite de 10s es el último recurso.
+// Red de seguridad final: construirWidget() ya acota cada espera de red (5,5s
+// los datos + 3s los escudos), pero si algo se escapara igualmente, este
+// límite de 10s es el último recurso.
 let widget;
 try {
   const construir = esBloqueo ? construirWidgetBloqueo() : construirWidget();
